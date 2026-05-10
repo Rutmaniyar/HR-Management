@@ -1,0 +1,2 @@
+-- Baseline marker for installations that use schema.sql as the initial schema.
+-- Future upgrade migrations should be added as separate timestamped SQL files.

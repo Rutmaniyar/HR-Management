@@ -1,0 +1,33 @@
+# Generated installer secrets and local environment files.
+/config/database.php
+/config/app.key.php
+/.env
+/.env.*
+!/.env.example
+
+# Runtime state, uploads, and logs.
+/storage/cache/*
+/storage/logs/*
+/storage/uploads/*
+!/storage/.htaccess
+!/storage/logs/
+!/storage/logs/.htaccess
+!/storage/uploads/
+!/storage/uploads/.htaccess
+
+# Local development and generated analysis output.
+/.codex/
+/graphify-out/
+/.phpunit.cache/
+
+# Backup archives and key material.
+*.bak
+*.backup
+*.sql.gz
+*.zip
+*.tar
+*.tgz
+*.pem
+*.key
+*.p12
+*.pfx
