@@ -172,8 +172,23 @@ CREATE TABLE IF NOT EXISTS employees (
     INDEX idx_employees_deleted (deleted_at)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
-ALTER TABLE departments
-    ADD CONSTRAINT fk_departments_manager FOREIGN KEY (manager_employee_id) REFERENCES employees(id) ON DELETE SET NULL;
+SET @constraint_exists := (
+    SELECT COUNT(*)
+    FROM INFORMATION_SCHEMA.TABLE_CONSTRAINTS
+    WHERE CONSTRAINT_SCHEMA = DATABASE()
+      AND CONSTRAINT_NAME = 'fk_departments_manager'
+      AND CONSTRAINT_TYPE = 'FOREIGN KEY'
+);
+
+SET @sql := IF(
+    @constraint_exists = 0,
+    'ALTER TABLE departments ADD CONSTRAINT fk_departments_manager FOREIGN KEY (manager_employee_id) REFERENCES employees(id) ON DELETE SET NULL',
+    'SELECT 1'
+);
+
+PREPARE stmt FROM @sql;
+EXECUTE stmt;
+DEALLOCATE PREPARE stmt;
 
 CREATE TABLE IF NOT EXISTS employee_personal_details (
     id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,

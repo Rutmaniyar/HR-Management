@@ -43,6 +43,11 @@ foreach ($tables as $table) {
     }
 }
 
+if (!str_contains($schema, "CONSTRAINT_NAME = 'fk_departments_manager'")) {
+    fwrite(STDERR, "Schema foreign key setup is not retry-safe.\n");
+    exit(1);
+}
+
 $manifest = json_decode(file_get_contents($root . '/public/manifest.json'), true);
 if (!is_array($manifest) || empty($manifest['name']) || empty($manifest['icons'])) {
     fwrite(STDERR, "Manifest is invalid.\n");
