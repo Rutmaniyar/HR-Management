@@ -507,8 +507,16 @@ $payrollTaxModes = \App\Support\ReferenceData::payrollTaxModes();
                     <div class="col-md-4"><label class="form-label">Currency</label><select class="form-select" name="currency" required><?= option_tags($currencies, 'GBP', 'Select currency') ?></select></div>
                     <div class="col-md-6"><label class="form-label">Payroll country</label><select class="form-select" name="payroll_country"><?= option_tags($countries, 'United Kingdom', 'Select payroll country') ?></select></div>
                     <div class="col-md-6"><label class="form-label">Payroll tax mode</label><select class="form-select" name="payroll_tax_mode"><?= option_tags($payrollTaxModes, 'manual', 'Select tax mode') ?></select></div>
-                    <div class="col-md-6"><label class="form-label">Logo</label><input class="form-control" type="file" name="logo" accept="image/png,image/jpeg,image/webp"></div>
-                    <div class="col-md-6"><label class="form-label">Favicon</label><input class="form-control" type="file" name="favicon" accept="image/png,image/jpeg,image/webp,image/x-icon,image/vnd.microsoft.icon"></div>
+                    <div class="col-md-6">
+                        <label class="form-label" for="install-logo">Logo</label>
+                        <input class="form-control" id="install-logo" type="file" name="logo" accept=".png,.jpg,.jpeg,.webp,image/png,image/jpeg,image/webp">
+                        <div class="form-text">PNG, JPG, or WebP up to 2 MB.</div>
+                    </div>
+                    <div class="col-md-6">
+                        <label class="form-label" for="install-favicon">Favicon</label>
+                        <input class="form-control" id="install-favicon" type="file" name="favicon" accept=".png,.jpg,.jpeg,.webp,.ico,image/png,image/jpeg,image/webp,image/x-icon,image/vnd.microsoft.icon">
+                        <div class="form-text">PNG, JPG, WebP, or ICO up to 2 MB.</div>
+                    </div>
                     <div class="col-md-6"><label class="form-check"><input class="form-check-input" type="checkbox" name="show_company_name_login" value="1" checked> <span class="form-check-label">Show company name on login screen</span></label></div>
                     <div class="col-md-6"><label class="form-check"><input class="form-check-input" type="checkbox" name="show_company_name_app" value="1" checked> <span class="form-check-label">Show company name after login</span></label></div>
                     <div class="col-12"><button class="btn btn-primary">Save Company</button></div>
@@ -558,17 +566,6 @@ $payrollTaxModes = \App\Support\ReferenceData::payrollTaxModes();
         </div>
     </section>
 </main>
-<script>
-document.querySelectorAll('label.form-label:not([for])').forEach(function (label, index) {
-    var parent = label.parentElement;
-    var control = parent ? parent.querySelector('input:not([type="hidden"]), select, textarea') : null;
-    if (!control) return;
-    if (!control.id) {
-        var base = control.getAttribute('name') || label.textContent || 'field';
-        control.id = 'install-' + base.replace(/[^a-z0-9_-]+/gi, '-').replace(/^-|-$/g, '').toLowerCase() + '-' + index;
-    }
-    label.setAttribute('for', control.id);
-});
-</script>
+<script src="installer.js" defer></script>
 </body>
 </html>
