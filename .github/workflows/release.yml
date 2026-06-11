@@ -1,0 +1,113 @@
+name: Publish Release
+
+on:
+  push:
+    tags:
+      - "v*.*.*"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Stable version to publish, for example 1.2.3"
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}-${{ inputs.version }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Resolve and validate version
+        id: version
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ "${GITHUB_EVENT_NAME}" == "workflow_dispatch" ]]; then
+            VERSION="${{ inputs.version }}"
+            TAG="v${VERSION}"
+            COMMIT="${GITHUB_SHA}"
+          else
+            TAG="${GITHUB_REF_NAME}"
+            VERSION="${TAG#v}"
+            COMMIT="$(git rev-list -n 1 "${TAG}")"
+          fi
+
+          if [[ ! "${VERSION}" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "Release versions must use stable semantic versioning: X.Y.Z" >&2
+            exit 1
+          fi
+
+          CONFIG_VERSION="$(php -r '$config = require "config/app.php"; echo $config["version"] ?? "";')"
+          if [[ "${CONFIG_VERSION}" != "${VERSION}" ]]; then
+            echo "Tag/input version ${VERSION} does not match config/app.php version ${CONFIG_VERSION}." >&2
+            exit 1
+          fi
+
+          echo "version=${VERSION}" >> "${GITHUB_OUTPUT}"
+          echo "tag=${TAG}" >> "${GITHUB_OUTPUT}"
+          echo "commit=${COMMIT}" >> "${GITHUB_OUTPUT}"
+
+      - name: Validate PHP syntax
+        shell: bash
+        run: |
+          set -euo pipefail
+          find . -type f -name "*.php" -not -path "./.git/*" -print0 |
+            xargs -0 -n1 php -l
+
+      - name: Run project checks
+        shell: bash
+        run: |
+          set -euo pipefail
+          php tests/smoke.php
+          php tests/security-smoke.php
+          php tests/backend-static.php
+          php tests/architecture-static.php
+          php tests/a11y-static.php
+          php tests/design-system.php
+          php tests/software-updater.php
+          php tests/release-package.php
+
+      - name: Build release package
+        shell: bash
+        run: php scripts/build-release.php "${{ steps.version.outputs.version }}" dist "${{ steps.version.outputs.commit }}"
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.version.outputs.tag }}
+          VERSION: ${{ steps.version.outputs.version }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if gh release view "${TAG}" >/dev/null 2>&1; then
+            echo "Release ${TAG} already exists." >&2
+            exit 1
+          fi
+
+          args=(
+            "${TAG}"
+            "dist/hr-system-v${VERSION}.tar.gz"
+            "dist/hr-system-v${VERSION}.tar.gz.sha256"
+            --title "HR System ${TAG}"
+            --generate-notes
+          )
+
+          if [[ "${GITHUB_EVENT_NAME}" == "push" ]]; then
+            args+=(--verify-tag)
+          else
+            args+=(--target "${GITHUB_SHA}")
+          fi
+
+          gh release create "${args[@]}"

@@ -33,6 +33,28 @@ $checks = [
     'secret scan script exists' => is_file($root . '/scripts/scan-secrets.php')
         && str_contains(file_get_contents($root . '/scripts/scan-secrets.php'), 'generic_secret_assignment')
         && str_contains(file_get_contents($root . '/scripts/scan-secrets.php'), "'.codex'"),
+    'software updates require admin permission and csrf' => str_contains(file_get_contents($root . '/routes/web.php'), "'/settings/update/check'")
+        && str_contains(file_get_contents($root . '/routes/web.php'), "'/settings/update/apply'")
+        && substr_count(file_get_contents($root . '/routes/web.php'), "'permission' => 'manage_settings'") >= 7
+        && str_contains(file_get_contents($root . '/app/Controllers/SettingsController.php'), 'confirm_update'),
+    'software update token is encrypted' => str_contains(file_get_contents($root . '/app/Services/SoftwareUpdater.php'), 'Encryption::encrypt($token)')
+        && str_contains(file_get_contents($root . '/app/Services/SoftwareUpdater.php'), 'Encryption::decrypt($encrypted)')
+        && str_contains(file_get_contents($root . '/.gitignore'), '/storage/update-state.json'),
+    'software updater preserves installation secrets and runtime data' => str_contains(file_get_contents($root . '/app/Services/SoftwareUpdater.php'), "['config/database.php', 'config/app.key.php']")
+        && !str_contains(file_get_contents($root . '/app/Services/SoftwareUpdater.php'), "'storage/' =>")
+        && str_contains(file_get_contents($root . '/.gitignore'), '/storage/backups/*'),
+    'software updater validates archives and uses maintenance mode' => str_contains(file_get_contents($root . '/app/Services/SoftwareUpdater.php'), 'assertSafeRelativePath')
+        && str_contains(file_get_contents($root . '/app/Services/SoftwareUpdater.php'), 'Symbolic links are not allowed')
+        && str_contains(file_get_contents($root . '/app/bootstrap.php'), 'storage/update.lock'),
+    'software updater consumes verified stable releases' => str_contains(file_get_contents($root . '/app/Services/SoftwareUpdater.php'), '/releases/latest')
+        && str_contains(file_get_contents($root . '/app/Services/SoftwareUpdater.php'), "hash_file('sha256'")
+        && str_contains(file_get_contents($root . '/app/Services/SoftwareUpdater.php'), 'version_compare')
+        && str_contains(file_get_contents($root . '/app/Services/SoftwareUpdater.php'), 'release.json'),
+    'release workflow has restricted write permission and checksums' => str_contains(file_get_contents($root . '/.github/workflows/release.yml'), 'contents: write')
+        && str_contains(file_get_contents($root . '/.github/workflows/release.yml'), 'tests/security-smoke.php')
+        && str_contains(file_get_contents($root . '/.github/workflows/release.yml'), '.tar.gz.sha256'),
+    'release builder excludes installation secrets' => str_contains(file_get_contents($root . '/scripts/build-release.php'), "'config/database.php' => true")
+        && str_contains(file_get_contents($root . '/scripts/build-release.php'), "'config/app.key.php' => true"),
 ];
 
 foreach ($checks as $name => $passed) {

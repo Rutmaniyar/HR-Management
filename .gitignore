@@ -7,10 +7,15 @@
 
 # Runtime state, uploads, and logs.
 /storage/cache/*
+/storage/backups/*
 /storage/logs/*
 /storage/uploads/*
+/storage/update-state.json
+/storage/update.lock
 /storage/installed.lock.*
 !/storage/.htaccess
+!/storage/backups/
+!/storage/backups/.htaccess
 !/storage/logs/
 !/storage/logs/.htaccess
 !/storage/uploads/
@@ -21,6 +26,7 @@
 /graphify-out/
 /.playwright-mcp/
 /.phpunit.cache/
+/dist/
 
 # Backup archives and key material.
 *.bak

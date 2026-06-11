@@ -12,6 +12,7 @@ use App\Core\Request;
 use App\Core\Security;
 use App\Core\Auth;
 use App\Services\ActivityLogger;
+use App\Services\SoftwareUpdater;
 use App\Support\ReferenceData;
 
 final class SettingsController extends Controller
@@ -38,7 +39,31 @@ final class SettingsController extends Controller
             'timezones' => ReferenceData::timezones(),
             'payrollTaxModes' => ReferenceData::payrollTaxModes(),
         ];
-        $this->render('settings/index', compact('company', 'departments', 'branches', 'designations', 'documentTypes', 'notificationSettings', 'systemSettings', 'smtp', 'smtpTestEmail', 'referenceData') + ['title' => 'Settings']);
+        try {
+            $updateStatus = (new SoftwareUpdater())->status();
+        } catch (\Throwable $exception) {
+            $updateConfig = (array) Config::get('updates', []);
+            $updateStatus = [
+                'configured' => false,
+                'repository' => (string) ($updateConfig['repository'] ?? ''),
+                'channel' => (string) ($updateConfig['channel'] ?? 'stable'),
+                'current_version' => (string) Config::get('version', '0.0.0'),
+                'current_sha' => '',
+                'latest_version' => '',
+                'latest_tag' => '',
+                'latest_sha' => '',
+                'update_available' => false,
+                'latest_message' => '',
+                'latest_date' => '',
+                'latest_url' => '',
+                'checked_at' => '',
+                'applied_at' => '',
+                'last_backup' => '',
+                'token_saved' => false,
+                'error' => $exception->getMessage(),
+            ];
+        }
+        $this->render('settings/index', compact('company', 'departments', 'branches', 'designations', 'documentTypes', 'notificationSettings', 'systemSettings', 'smtp', 'smtpTestEmail', 'referenceData', 'updateStatus') + ['title' => 'Settings']);
     }
 
     public function saveCompany(): void
@@ -233,6 +258,87 @@ final class SettingsController extends Controller
         }
 
         flash('success', 'SMTP settings saved.');
+        redirect('settings');
+    }
+
+    public function checkSoftwareUpdate(): void
+    {
+        $this->requirePermission('manage_settings');
+        Csrf::requireValid();
+
+        $updater = new SoftwareUpdater();
+        try {
+            if (Request::input('clear_token')) {
+                $updater->clearToken();
+                flash('success', 'GitHub update token removed.');
+                redirect('settings');
+            }
+
+            $token = trim((string) Request::input('github_token'));
+            if ($token !== '') {
+                $updater->saveToken($token);
+                $status = $updater->status();
+            } else {
+                $status = $updater->status(true);
+            }
+
+            ActivityLogger::log(
+                null,
+                'software_update_checked',
+                'latest_version',
+                null,
+                $status['latest_version'] ?: null
+            );
+            flash(
+                'success',
+                $status['update_available']
+                    ? 'A software update is available.'
+                    : 'The software is up to date.'
+            );
+        } catch (\Throwable $exception) {
+            flash('error', $exception->getMessage());
+        }
+
+        redirect('settings');
+    }
+
+    public function applySoftwareUpdate(): void
+    {
+        $this->requirePermission('manage_settings');
+        Csrf::requireValid();
+
+        if ((string) Request::input('confirm_update') !== '1') {
+            flash('error', 'Confirm that you want to install the software update.');
+            redirect('settings');
+        }
+
+        @set_time_limit(0);
+        try {
+            $result = (new SoftwareUpdater())->applyLatest();
+            try {
+                ActivityLogger::log(
+                    null,
+                    $result['updated'] ? 'software_update_installed' : 'software_update_checked',
+                    'version',
+                    null,
+                    $result['version'] ?? null,
+                    !empty($result['backup']) ? 'Backup: ' . $result['backup'] : null
+                );
+            } catch (\Throwable $logException) {
+                app_log('Could not write software update activity log: ' . $logException->getMessage());
+            }
+
+            if (!$result['updated']) {
+                flash('success', 'The software is already up to date.');
+            } else {
+                $migrationCount = count((array) ($result['migrations'] ?? []));
+                flash('success', 'Software updated to v' . $result['version'] . '. Database migrations run: ' . $migrationCount . '.');
+            }
+        } catch (\Throwable $exception) {
+            app_log('Software update failed: ' . $exception->getMessage());
+            flash('error', $exception->getMessage());
+        }
+
         redirect('settings');
     }
 

@@ -80,3 +80,5 @@ $router->post('/settings/master-data', [SettingsController::class, 'saveMasterDa
 $router->post('/settings/notifications', [SettingsController::class, 'saveNotifications'], ['auth' => true, 'permission' => 'manage_settings']);
 $router->post('/settings/theme', [SettingsController::class, 'saveTheme'], ['auth' => true, 'permission' => 'manage_settings']);
 $router->post('/settings/smtp', [SettingsController::class, 'saveSmtp'], ['auth' => true, 'permission' => 'manage_settings']);
+$router->post('/settings/update/check', [SettingsController::class, 'checkSoftwareUpdate'], ['auth' => true, 'permission' => 'manage_settings']);
+$router->post('/settings/update/apply', [SettingsController::class, 'applySoftwareUpdate'], ['auth' => true, 'permission' => 'manage_settings']);

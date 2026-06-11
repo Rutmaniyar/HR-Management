@@ -81,6 +81,90 @@ $renderOptions = static function (array $options, ?string $selected, string $emp
 <section class="panel mt-4">
     <div class="row g-4 align-items-start">
         <div class="col-lg-4">
+            <h2 class="h5">Software Updates</h2>
+            <p class="text-secondary mb-2">Checks the latest published GitHub Release and installs its verified package after creating code and database backups.</p>
+            <div class="small text-secondary">
+                Repository: <strong><?= e($updateStatus['repository'] ?? '') ?></strong><br>
+                Channel: <strong><?= e(ucfirst($updateStatus['channel'] ?? 'stable')) ?></strong>
+            </div>
+        </div>
+        <div class="col-lg-8">
+            <?php if (!empty($updateStatus['error'])): ?>
+                <div class="alert alert-warning" role="alert"><?= e($updateStatus['error']) ?></div>
+            <?php endif; ?>
+
+            <div class="row g-3 mb-3">
+                <div class="col-md-6">
+                    <div class="border rounded p-3 h-100">
+                        <div class="small text-secondary">Installed version</div>
+                        <strong>v<?= e($updateStatus['current_version'] ?? '0.0.0') ?></strong>
+                        <?php if (!empty($updateStatus['current_sha'])): ?><div><code><?= e(substr($updateStatus['current_sha'], 0, 12)) ?></code></div><?php endif; ?>
+                        <?php if (!empty($updateStatus['applied_at'])): ?><div class="small text-secondary mt-1">Applied <?= e($updateStatus['applied_at']) ?></div><?php endif; ?>
+                    </div>
+                </div>
+                <div class="col-md-6">
+                    <div class="border rounded p-3 h-100">
+                        <div class="small text-secondary">Latest stable release</div>
+                        <strong><?= e($updateStatus['latest_tag'] ?: 'Not checked') ?></strong>
+                        <?php if (!empty($updateStatus['latest_sha'])): ?><div><code><?= e(substr($updateStatus['latest_sha'], 0, 12)) ?></code></div><?php endif; ?>
+                        <?php if (!empty($updateStatus['latest_date'])): ?><div class="small text-secondary mt-1"><?= e($updateStatus['latest_date']) ?></div><?php endif; ?>
+                    </div>
+                </div>
+            </div>
+
+            <?php if (!empty($updateStatus['latest_message'])): ?>
+                <p><strong>Release:</strong> <?= e(strtok($updateStatus['latest_message'], "\r\n")) ?><?php if (!empty($updateStatus['latest_url'])): ?> <a href="<?= e($updateStatus['latest_url']) ?>" target="_blank" rel="noopener">View release</a><?php endif; ?></p>
+            <?php endif; ?>
+
+            <?php if (!empty($updateStatus['update_available'])): ?>
+                <div class="alert alert-info" role="status"><strong>An update is available.</strong> Installing it will briefly place the application in maintenance mode.</div>
+            <?php elseif (!empty($updateStatus['latest_version'])): ?>
+                <div class="alert alert-success" role="status">The installed software matches the latest stable release.</div>
+            <?php endif; ?>
+
+            <form method="post" action="<?= url('settings/update/check') ?>" class="row g-3">
+                <?= csrf_field() ?>
+                <div class="col-12">
+                    <label class="form-label">GitHub access token <span class="text-secondary">(optional)</span></label>
+                    <input class="form-control" type="password" name="github_token" autocomplete="new-password" placeholder="<?= !empty($updateStatus['token_saved']) ? 'Token saved - leave blank to keep it' : 'Only needed for higher API rate limits' ?>">
+                    <div class="form-text">Public repository checks work without a token. If supplied, use a read-only token; it is encrypted and never displayed.</div>
+                </div>
+                <?php if (!empty($updateStatus['token_saved'])): ?>
+                    <div class="col-12">
+                        <label class="form-check">
+                            <input class="form-check-input" type="checkbox" name="clear_token" value="1">
+                            <span class="form-check-label">Remove the saved GitHub token</span>
+                        </label>
+                    </div>
+                <?php endif; ?>
+                <div class="col-12 d-flex flex-wrap gap-2 align-items-center">
+                    <button class="btn btn-outline-primary"><i class="bi bi-arrow-repeat" aria-hidden="true"></i> Check for Updates</button>
+                    <?php if (!empty($updateStatus['checked_at'])): ?><span class="small text-secondary">Last checked <?= e($updateStatus['checked_at']) ?></span><?php endif; ?>
+                </div>
+            </form>
+
+            <?php if (!empty($updateStatus['update_available'])): ?>
+                <hr>
+                <form method="post" action="<?= url('settings/update/apply') ?>" class="vstack gap-3">
+                    <?= csrf_field() ?>
+                    <label class="form-check">
+                        <input class="form-check-input" type="checkbox" name="confirm_update" value="1" required>
+                        <span class="form-check-label">Install <?= e($updateStatus['latest_tag'] ?? 'this release') ?>. I understand that migrations are forward-only and the site will be briefly unavailable.</span>
+                    </label>
+                    <div><button class="btn btn-primary"><i class="bi bi-cloud-download" aria-hidden="true"></i> Install Update</button></div>
+                </form>
+            <?php endif; ?>
+
+            <?php if (!empty($updateStatus['last_backup'])): ?>
+                <div class="form-text mt-3">Last update backup: <?= e($updateStatus['last_backup']) ?></div>
+            <?php endif; ?>
+        </div>
+    </div>
+</section>
+
+<section class="panel mt-4">
+    <div class="row g-4 align-items-start">
+        <div class="col-lg-4">
             <h2 class="h5">Theme</h2>
             <p class="text-secondary mb-0">Adjust the system accent and density without changing code or adding a frontend build step.</p>
         </div>

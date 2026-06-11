@@ -18,7 +18,14 @@ $requiredFiles = [
     'app/Policies/DocumentPolicy.php',
     'app/Policies/EmployeePolicy.php',
     'app/Services/MigrationRunner.php',
+    'app/Services/DatabaseBackupService.php',
+    'app/Services/SoftwareUpdater.php',
     'app/Services/PerformanceService.php',
+    'scripts/build-release.php',
+    '.github/workflows/release.yml',
+    '.github/release.yml',
+    'docs/RELEASING.md',
+    'CHANGELOG.md',
 ];
 
 foreach ($requiredFiles as $file) {

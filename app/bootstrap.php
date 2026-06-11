@@ -4,6 +4,21 @@ declare(strict_types=1);
 
 define('BASE_PATH', dirname(__DIR__));
 
+$updateLock = BASE_PATH . '/storage/update.lock';
+if (PHP_SAPI !== 'cli' && is_file($updateLock)) {
+    $lockTime = filemtime($updateLock);
+    if ($lockTime !== false && $lockTime < time() - 3600) {
+        @unlink($updateLock);
+    } else {
+        http_response_code(503);
+        header('Content-Type: text/html; charset=UTF-8');
+        header('Cache-Control: no-store');
+        header('Retry-After: 60');
+        echo '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Updating HR System</title></head><body><main><h1>Software update in progress</h1><p>Please try again in a minute.</p></main></body></html>';
+        exit;
+    }
+}
+
 require BASE_PATH . '/app/Helpers/functions.php';
 
 spl_autoload_register(function (string $class): void {

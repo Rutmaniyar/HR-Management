@@ -12,12 +12,13 @@ HR System is an open-source PHP 8+ HR and payroll application designed for stand
 - Clock in/out with duplicate open-session prevention, IP/user agent, optional geolocation, late/early/missing-checkout flags, corrections, audit logs, and CSV export.
 - Private document uploads/downloads, document types, expiry dates, expiry reminders, dashboard notifications, and email notifications.
 - Leave, expense, performance, payroll, reports, company settings, master data, notification settings, PWA manifest, and service worker.
+- Admin-only software updates from verified stable GitHub Releases, with optional encrypted token storage, maintenance mode, database/code backups, migrations, and code rollback on failure.
 
 ## Requirements
 
 - PHP 8.0 or newer.
 - MySQL 5.7+/MariaDB 10.3+ recommended.
-- PHP extensions: PDO, PDO MySQL, mbstring, fileinfo, openssl, json, curl. GD or Imagick is recommended for logo/image handling.
+- PHP extensions: PDO, PDO MySQL, mbstring, fileinfo, openssl, json, curl, Phar, and zlib. GD or Imagick is recommended for logo/image handling.
 - Apache with `.htaccess` support for shared hosting protection and clean URLs.
 
 ## Installation
@@ -65,7 +66,21 @@ php tests/backend-static.php
 php tests/architecture-static.php
 php tests/a11y-static.php
 php tests/design-system.php
+php tests/software-updater.php
+php tests/release-package.php
 ```
+
+## Software Updates
+
+Company administrators can open **Settings > Software Updates** to check the latest published stable GitHub Release. Commits pushed to `main`, draft releases, and prereleases are not offered to production installations.
+
+No GitHub token is required for the public repository. An optional read-only token can be saved if the hosting server reaches GitHub's anonymous API rate limit; it is encrypted in `storage/update-state.json`.
+
+Each release must include `hr-system-vX.Y.Z.tar.gz` and its `.sha256` checksum. The updater verifies the checksum and embedded release metadata, creates database and code backups under `storage/backups`, enables temporary maintenance mode, deploys managed application files, and runs pending SQL migrations. Installation-specific files such as `config/database.php`, `config/app.key.php`, `.env*`, uploads, logs, and runtime storage are preserved.
+
+The application directory and `storage` must be writable by PHP while installing an update. Database migrations are forward-only; code is restored automatically after a deployment failure, but schema changes may require restoring the generated database backup manually.
+
+Release maintainers should follow [docs/RELEASING.md](docs/RELEASING.md). The `Publish Release` GitHub Actions workflow validates the version, runs tests, builds both assets, and creates generated release notes.
 
 Run locally with PHP's built-in server:
 
