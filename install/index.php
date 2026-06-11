@@ -141,6 +141,7 @@ function pdo_from(array $db): PDO
         PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
         PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
         PDO::ATTR_EMULATE_PREPARES => false,
+        PDO::MYSQL_ATTR_USE_BUFFERED_QUERY => true,
     ]);
 }
 
@@ -153,7 +154,9 @@ function import_sql(PDO $pdo, string $file): void
 
     foreach (array_filter(array_map('trim', explode(';', $sql))) as $statement) {
         if ($statement !== '') {
-            $pdo->exec($statement);
+            $query = $pdo->prepare($statement);
+            $query->execute();
+            $query->closeCursor();
         }
     }
 }

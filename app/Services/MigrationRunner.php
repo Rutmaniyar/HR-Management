@@ -40,11 +40,12 @@ final class MigrationRunner
 
             try {
                 foreach ($statements as $statement) {
-                    $pdo->exec($statement);
+                    self::execute($pdo, $statement);
                 }
 
                 $stmt = $pdo->prepare('INSERT INTO migrations (migration, executed_at) VALUES (?, NOW())');
                 $stmt->execute([$name]);
+                $stmt->closeCursor();
                 if ($useTransaction && $pdo->inTransaction()) {
                     $pdo->commit();
                 }
@@ -63,7 +64,8 @@ final class MigrationRunner
 
     private static function ensureTable(PDO $pdo): void
     {
-        $pdo->exec(
+        self::execute(
+            $pdo,
             'CREATE TABLE IF NOT EXISTS migrations (
                 id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
                 migration VARCHAR(190) NOT NULL UNIQUE,
@@ -74,9 +76,18 @@ final class MigrationRunner
 
     private static function executed(PDO $pdo): array
     {
-        $rows = $pdo->query('SELECT migration FROM migrations')->fetchAll(PDO::FETCH_COLUMN);
+        $stmt = $pdo->query('SELECT migration FROM migrations');
+        $rows = $stmt->fetchAll(PDO::FETCH_COLUMN);
+        $stmt->closeCursor();
 
         return array_fill_keys($rows ?: [], true);
+    }
+
+    private static function execute(PDO $pdo, string $sql): void
+    {
+        $stmt = $pdo->prepare($sql);
+        $stmt->execute();
+        $stmt->closeCursor();
     }
 
     private static function statements(string $sql): array
