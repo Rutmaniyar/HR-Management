@@ -18,6 +18,7 @@
 # Local development and generated analysis output.
 /.codex/
 /graphify-out/
+/.playwright-mcp/
 /.phpunit.cache/
 
 # Backup archives and key material.
