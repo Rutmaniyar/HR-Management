@@ -69,6 +69,16 @@ $installer = $read('install/index.php');
 if (!str_contains($installer, 'class="skip-link"') || !str_contains($installer, '<caption class="visually-hidden"')) {
     $failures[] = 'Installer must include skip-link and requirement-table caption accessibility affordances.';
 }
+if (!str_contains($installer, 'for="install-logo"')
+    || !str_contains($installer, 'for="install-favicon"')
+    || !str_contains($installer, '<script src="installer.js" defer></script>')) {
+    $failures[] = 'Installer branding file controls must have explicit labels and use the CSP-safe installer script.';
+}
+
+$installerJs = $read('install/installer.js');
+if (!str_contains($installerJs, 'label.form-label:not([for])')) {
+    $failures[] = 'Installer JS must associate remaining visible form labels with controls.';
+}
 
 if ($failures) {
     fwrite(STDERR, "Accessibility static checks failed:\n- " . implode("\n- ", $failures) . "\n");
