@@ -6,8 +6,14 @@ $root = dirname(__DIR__);
 
 $checks = [
     'reset links are not logged' => !str_contains(file_get_contents($root . '/app/Controllers/AuthController.php'), 'mail.log'),
+    'failed reset deliveries do not consume reset quota' => str_contains(file_get_contents($root . '/app/Controllers/AuthController.php'), 'DELETE FROM password_resets WHERE id = ?')
+        && str_contains(file_get_contents($root . '/app/Controllers/AuthController.php'), 'Password reset email delivery failed'),
     'smtp secrets are encrypted' => str_contains(file_get_contents($root . '/app/Core/Mailer.php'), 'Encryption::decrypt')
-        && str_contains(file_get_contents($root . '/install/index.php'), 'encrypt_secret'),
+        && str_contains(file_get_contents($root . '/install/index.php'), 'encrypt_secret')
+        && str_contains(file_get_contents($root . '/app/Controllers/SettingsController.php'), 'Encryption::encrypt($password)'),
+    'smtp settings are permission protected and testable' => str_contains(file_get_contents($root . '/routes/web.php'), "'/settings/smtp'")
+        && str_contains(file_get_contents($root . '/app/Controllers/SettingsController.php'), "requirePermission('manage_settings')")
+        && str_contains(file_get_contents($root . '/app/Controllers/SettingsController.php'), 'SMTP settings saved and test email sent.'),
     'cron is cli-only' => str_contains(file_get_contents($root . '/cron/document_expiry.php'), "PHP_SAPI !== 'cli'")
         && str_contains(file_get_contents($root . '/cron/attendance_daily.php'), "PHP_SAPI !== 'cli'"),
     'private paths blocked by htaccess' => str_contains(file_get_contents($root . '/.htaccess'), 'cron|docs|tests|graphify-out')

@@ -55,6 +55,32 @@ $renderOptions = static function (array $options, ?string $selected, string $emp
 <section class="panel mt-4">
     <div class="row g-4 align-items-start">
         <div class="col-lg-4">
+            <h2 class="h5">Email / SMTP</h2>
+            <p class="text-secondary mb-0">Configure outgoing email for password resets and notifications. The password is encrypted and is never displayed again.</p>
+        </div>
+        <div class="col-lg-8">
+            <form method="post" action="<?= url('settings/smtp') ?>" class="row g-3">
+                <?= csrf_field() ?>
+                <div class="col-md-8"><label class="form-label">SMTP host</label><input class="form-control" name="host" value="<?= e($smtp['host'] ?? '') ?>" placeholder="mail.example.com" required></div>
+                <div class="col-md-4"><label class="form-label">Port</label><input class="form-control" type="number" min="1" max="65535" name="port" value="<?= e((string) ($smtp['port'] ?? 587)) ?>" required></div>
+                <div class="col-md-4"><label class="form-label">Encryption</label><select class="form-select" name="encryption"><?php foreach (['tls' => 'TLS / STARTTLS', 'ssl' => 'SSL', 'none' => 'None'] as $value => $label): ?><option value="<?= e($value) ?>" <?= ($smtp['encryption'] ?? 'tls') === $value ? 'selected' : '' ?>><?= e($label) ?></option><?php endforeach; ?></select></div>
+                <div class="col-md-8"><label class="form-label">Username</label><input class="form-control" name="username" value="<?= e($smtp['username'] ?? '') ?>" autocomplete="username"></div>
+                <div class="col-md-6"><label class="form-label">Password</label><input class="form-control" type="password" name="password" autocomplete="new-password"><div class="form-text"><?= !empty($smtp['has_password']) ? 'A password is saved. Leave blank to keep it.' : 'Required when the SMTP server uses authentication.' ?></div></div>
+                <div class="col-md-6"><label class="form-label">From email</label><input class="form-control" type="email" name="from_email" value="<?= e($smtp['from_email'] ?? '') ?>" required></div>
+                <div class="col-md-6"><label class="form-label">From name</label><input class="form-control" name="from_name" value="<?= e($smtp['from_name'] ?? 'HR System') ?>"></div>
+                <div class="col-md-6"><label class="form-label">Test recipient</label><input class="form-control" type="email" name="test_email" value="<?= e($smtpTestEmail ?? '') ?>"></div>
+                <div class="col-12 d-flex flex-wrap gap-2">
+                    <button class="btn btn-primary" name="action" value="save"><i class="bi bi-save" aria-hidden="true"></i> Save SMTP</button>
+                    <button class="btn btn-outline-primary" name="action" value="test"><i class="bi bi-send" aria-hidden="true"></i> Save &amp; Send Test Email</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</section>
+
+<section class="panel mt-4">
+    <div class="row g-4 align-items-start">
+        <div class="col-lg-4">
             <h2 class="h5">Theme</h2>
             <p class="text-secondary mb-0">Adjust the system accent and density without changing code or adding a frontend build step.</p>
         </div>

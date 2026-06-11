@@ -142,8 +142,13 @@ final class AuthController extends Controller
                 'INSERT INTO password_resets (email, token_hash, expires_at, created_at) VALUES (?, ?, DATE_ADD(NOW(), INTERVAL 1 HOUR), NOW())',
                 [$email, hash('sha256', $token)]
             );
+            $resetId = Database::connection()->lastInsertId();
             $resetUrl = absolute_url('password/reset') . '?email=' . urlencode($email) . '&token=' . urlencode($token);
-            Mailer::send($email, 'Password reset', "Use this link to reset your password:\n\n" . $resetUrl . "\n\nThis link expires in 1 hour.");
+            $sent = Mailer::send($email, 'Password reset', "Use this link to reset your password:\n\n" . $resetUrl . "\n\nThis link expires in 1 hour.");
+            if (!$sent) {
+                Database::query('DELETE FROM password_resets WHERE id = ?', [$resetId]);
+                app_log('Password reset email delivery failed for user ID ' . $user['id'] . '.');
+            }
         }
 
         flash('success', 'If the account exists, a reset link has been sent.');

@@ -6,8 +6,12 @@ use App\Core\Config;
 use App\Core\Controller;
 use App\Core\Csrf;
 use App\Core\Database;
+use App\Core\Encryption;
+use App\Core\Mailer;
 use App\Core\Request;
 use App\Core\Security;
+use App\Core\Auth;
+use App\Services\ActivityLogger;
 use App\Support\ReferenceData;
 
 final class SettingsController extends Controller
@@ -22,13 +26,19 @@ final class SettingsController extends Controller
         $documentTypes = Database::fetchAll('SELECT * FROM document_types ORDER BY name');
         $notificationSettings = Database::fetchAll('SELECT * FROM notification_settings ORDER BY setting_key');
         $systemSettings = Database::fetchAll('SELECT * FROM system_settings ORDER BY setting_key');
+        $smtp = Database::fetch(
+            "SELECT id, host, port, username, encryption, from_email, from_name,
+                    CASE WHEN LENGTH(COALESCE(password_encrypted, '')) > 0 THEN 1 ELSE 0 END AS has_password
+             FROM smtp_settings ORDER BY id DESC LIMIT 1"
+        ) ?? [];
+        $smtpTestEmail = Auth::user()['email'] ?? ($company['company_email'] ?? '');
         $referenceData = [
             'countries' => ReferenceData::countries(),
             'currencies' => ReferenceData::currencies(),
             'timezones' => ReferenceData::timezones(),
             'payrollTaxModes' => ReferenceData::payrollTaxModes(),
         ];
-        $this->render('settings/index', compact('company', 'departments', 'branches', 'designations', 'documentTypes', 'notificationSettings', 'systemSettings', 'referenceData') + ['title' => 'Settings']);
+        $this->render('settings/index', compact('company', 'departments', 'branches', 'designations', 'documentTypes', 'notificationSettings', 'systemSettings', 'smtp', 'smtpTestEmail', 'referenceData') + ['title' => 'Settings']);
     }
 
     public function saveCompany(): void
@@ -146,6 +156,83 @@ final class SettingsController extends Controller
         }
 
         flash('success', 'Theme settings saved.');
+        redirect('settings');
+    }
+
+    public function saveSmtp(): void
+    {
+        $this->requirePermission('manage_settings');
+        Csrf::requireValid();
+
+        $existing = Database::fetch('SELECT * FROM smtp_settings ORDER BY id DESC LIMIT 1');
+        $host = trim((string) Request::input('host'));
+        $port = (int) Request::input('port', 587);
+        $username = trim((string) Request::input('username'));
+        $password = (string) Request::input('password', '');
+        $encryption = in_array(Request::input('encryption'), ['none', 'ssl', 'tls'], true)
+            ? (string) Request::input('encryption')
+            : 'tls';
+        $fromEmail = strtolower(trim((string) Request::input('from_email')));
+        $fromName = trim((string) Request::input('from_name', 'HR System'));
+        $testEmail = strtolower(trim((string) Request::input('test_email')));
+        $action = (string) Request::input('action', 'save');
+
+        if ($host === '' || $port < 1 || $port > 65535) {
+            flash('error', 'Enter a valid SMTP host and port.');
+            redirect('settings');
+        }
+        if (!filter_var($fromEmail, FILTER_VALIDATE_EMAIL)) {
+            flash('error', 'Enter a valid From email address.');
+            redirect('settings');
+        }
+        if ($action === 'test' && !filter_var($testEmail, FILTER_VALIDATE_EMAIL)) {
+            flash('error', 'Enter a valid test recipient email address.');
+            redirect('settings');
+        }
+
+        $passwordEncrypted = (string) ($existing['password_encrypted'] ?? '');
+        if ($password !== '') {
+            $passwordEncrypted = Encryption::encrypt($password);
+        } elseif ($username !== '' && $passwordEncrypted === '') {
+            flash('error', 'Enter the SMTP password.');
+            redirect('settings');
+        }
+
+        if ($existing) {
+            Database::query(
+                'UPDATE smtp_settings
+                 SET host = ?, port = ?, username = ?, password_encrypted = ?, encryption = ?,
+                     from_email = ?, from_name = ?, updated_at = NOW()
+                 WHERE id = ?',
+                [$host, $port, $username, $passwordEncrypted, $encryption, $fromEmail, $fromName, $existing['id']]
+            );
+        } else {
+            Database::query(
+                'INSERT INTO smtp_settings
+                 (host, port, username, password_encrypted, encryption, from_email, from_name, created_at, updated_at)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, NOW(), NOW())',
+                [$host, $port, $username, $passwordEncrypted, $encryption, $fromEmail, $fromName]
+            );
+        }
+
+        ActivityLogger::log(null, 'smtp_settings_updated', 'host', $existing['host'] ?? null, $host);
+
+        if ($action === 'test') {
+            $sent = Mailer::send(
+                $testEmail,
+                'HR System SMTP test',
+                "SMTP is configured correctly.\n\nSent at " . date('c') . '.'
+            );
+            if (!$sent) {
+                flash('error', 'SMTP settings were saved, but the test email could not be sent. Check the host, port, encryption, username, password, and From email.');
+                redirect('settings');
+            }
+            ActivityLogger::log(null, 'smtp_test_sent', 'recipient', null, $testEmail);
+            flash('success', 'SMTP settings saved and test email sent.');
+            redirect('settings');
+        }
+
+        flash('success', 'SMTP settings saved.');
         redirect('settings');
     }
 

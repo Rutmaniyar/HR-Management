@@ -15,7 +15,11 @@ final class Mailer
         $settings = Database::fetch('SELECT * FROM smtp_settings ORDER BY id DESC LIMIT 1');
         if (!$settings || empty($settings['host'])) {
             $headers = "From: HR System <no-reply@localhost>\r\nContent-Type: text/plain; charset=UTF-8";
-            return @mail($to, $subject, $body, $headers);
+            $sent = @mail($to, $subject, $body, $headers);
+            if (!$sent) {
+                app_log('Mail send failed: PHP mail() returned false.');
+            }
+            return $sent;
         }
 
         try {

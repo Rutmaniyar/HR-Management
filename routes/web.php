@@ -79,3 +79,4 @@ $router->post('/settings/company', [SettingsController::class, 'saveCompany'], [
 $router->post('/settings/master-data', [SettingsController::class, 'saveMasterData'], ['auth' => true, 'permission' => 'manage_settings']);
 $router->post('/settings/notifications', [SettingsController::class, 'saveNotifications'], ['auth' => true, 'permission' => 'manage_settings']);
 $router->post('/settings/theme', [SettingsController::class, 'saveTheme'], ['auth' => true, 'permission' => 'manage_settings']);
+$router->post('/settings/smtp', [SettingsController::class, 'saveSmtp'], ['auth' => true, 'permission' => 'manage_settings']);
