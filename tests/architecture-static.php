@@ -20,6 +20,7 @@ $files = [
     'migrationRunner' => file_get_contents($root . '/app/Services/MigrationRunner.php'),
     'installer' => file_get_contents($root . '/install/index.php'),
     'architectureDocs' => file_get_contents($root . '/docs/ARCHITECTURE.md'),
+    'designationMigration' => file_get_contents($root . '/database/migrations/2026_06_12_000001_default_designations.sql'),
 ];
 
 $checks = [
@@ -42,6 +43,9 @@ $checks = [
         && str_contains($files['performanceService'], 'appraisal_cycle_created'),
     'architecture docs mention policies and migrations' => str_contains($files['architectureDocs'], 'Policy classes')
         && str_contains($files['architectureDocs'], 'MigrationRunner'),
+    'default designations upgrade existing installations' => str_contains($files['designationMigration'], 'INSERT IGNORE INTO designations')
+        && str_contains($files['designationMigration'], "r.slug = 'company_admin'")
+        && str_contains($files['designationMigration'], 'WHERE e.designation_id IS NULL'),
 ];
 
 foreach ($checks as $name => $passed) {

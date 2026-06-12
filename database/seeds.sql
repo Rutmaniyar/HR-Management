@@ -54,6 +54,18 @@ SELECT r.id, p.id FROM roles r CROSS JOIN permissions p
 WHERE r.slug = 'employee'
 AND p.slug IN ('view_own_profile','clock_attendance','view_attendance','upload_documents','view_documents','request_leave','request_expenses','self_appraisal','view_payslips');
 
+INSERT IGNORE INTO designations (name, description, status) VALUES
+('HR Manager', 'Leads human resources and people operations', 'active'),
+('HR Officer', 'Supports recruitment, employee records, and HR operations', 'active'),
+('Managing Director', 'Provides executive leadership and business direction', 'active'),
+('Operations Manager', 'Manages day-to-day business operations', 'active'),
+('Finance Manager', 'Manages finance, budgeting, and financial reporting', 'active'),
+('Payroll Officer', 'Processes payroll and maintains payroll records', 'active'),
+('Department Manager', 'Leads a business department and its employees', 'active'),
+('Team Leader', 'Supervises a team and coordinates daily work', 'active'),
+('Employee', 'General employee designation', 'active'),
+('Intern', 'Temporary learning and development placement', 'active');
+
 INSERT IGNORE INTO document_types (name, slug, requires_expiry, is_sensitive) VALUES
 ('ID Card', 'id_card', 1, 1),
 ('Driving License', 'driving_license', 1, 1),
