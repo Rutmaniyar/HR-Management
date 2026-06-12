@@ -12,7 +12,7 @@ All notable changes to HR System are documented in this file.
 - Stable GitHub Release packaging with SHA-256 verification.
 - Automated GitHub Actions release publishing and generated release notes.
 - SMTP configuration and delivery testing from Settings.
-- Starter employee designations and an overridable HR Manager default for the initial administrator.
+- General starter designations for employee create and edit dropdowns.
 
 ### Fixed
 

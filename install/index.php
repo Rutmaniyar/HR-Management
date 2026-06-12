@@ -357,18 +357,7 @@ try {
             $userId = (int) $pdo->lastInsertId();
             $roleId = (int) $pdo->query('SELECT id FROM roles WHERE slug = "company_admin" LIMIT 1')->fetchColumn();
             $pdo->prepare('INSERT INTO user_roles (user_id, role_id) VALUES (?, ?)')->execute([$userId, $roleId]);
-            $designationId = (int) ($_POST['designation_id'] ?? 0);
-            if ($designationId <= 0) {
-                $designationId = (int) $pdo->query('SELECT id FROM designations WHERE name = "HR Manager" AND status = "active" LIMIT 1')->fetchColumn();
-            } else {
-                $designationStatement = $pdo->prepare('SELECT id FROM designations WHERE id = ? AND status = "active" LIMIT 1');
-                $designationStatement->execute([$designationId]);
-                $designationId = (int) $designationStatement->fetchColumn();
-            }
-            if ($designationId <= 0) {
-                throw new RuntimeException('Select a valid admin designation.');
-            }
-            $pdo->prepare('INSERT INTO employees (user_id, employee_number, legal_name, work_email, designation_id, employment_status, joining_date, created_by, created_at, updated_at) VALUES (?, "ADMIN001", ?, ?, ?, "active", CURDATE(), ?, NOW(), NOW())')->execute([$userId, trim($_POST['name'] ?? ''), strtolower(trim($_POST['email'] ?? '')), $designationId, $userId]);
+            $pdo->prepare('INSERT INTO employees (user_id, employee_number, legal_name, work_email, employment_status, joining_date, created_by, created_at, updated_at) VALUES (?, "ADMIN001", ?, ?, "active", CURDATE(), ?, NOW(), NOW())')->execute([$userId, trim($_POST['name'] ?? ''), strtolower(trim($_POST['email'] ?? '')), $userId]);
             $employeeId = (int) $pdo->lastInsertId();
             $pdo->prepare('INSERT INTO employee_personal_details (employee_id, created_at, updated_at) VALUES (?, NOW(), NOW())')->execute([$employeeId]);
             $pdo->prepare('INSERT INTO employee_contact_details (employee_id, created_at, updated_at) VALUES (?, NOW(), NOW())')->execute([$employeeId]);
@@ -437,22 +426,6 @@ $countries = \App\Support\ReferenceData::countries();
 $timezones = \App\Support\ReferenceData::timezones();
 $currencies = \App\Support\ReferenceData::currencies();
 $payrollTaxModes = \App\Support\ReferenceData::payrollTaxModes();
-$installerDesignations = [];
-$defaultAdminDesignationId = 0;
-if ($step === 'admin' && is_file($basePath . '/config/database.php')) {
-    try {
-        $installerPdo = pdo_from(database_config_from_file($basePath));
-        $installerDesignations = $installerPdo->query('SELECT id, name FROM designations WHERE status = "active" ORDER BY name')->fetchAll();
-        foreach ($installerDesignations as $designation) {
-            if ($designation['name'] === 'HR Manager') {
-                $defaultAdminDesignationId = (int) $designation['id'];
-                break;
-            }
-        }
-    } catch (Throwable) {
-        $installerDesignations = [];
-    }
-}
 ?>
 <!doctype html>
 <html lang="en">
@@ -554,15 +527,6 @@ if ($step === 'admin' && is_file($basePath . '/config/database.php')) {
                     <input type="hidden" name="_csrf" value="<?= h(installer_token()) ?>">
                     <div class="col-md-6"><label class="form-label">Admin name</label><input class="form-control" name="name" required></div>
                     <div class="col-md-6"><label class="form-label">Admin email</label><input class="form-control" type="email" name="email" required></div>
-                    <div class="col-md-6">
-                        <label class="form-label">Admin designation</label>
-                        <select class="form-select" name="designation_id" required>
-                            <?php foreach ($installerDesignations as $designation): ?>
-                                <option value="<?= h((string) $designation['id']) ?>" <?= (int) $designation['id'] === $defaultAdminDesignationId ? 'selected' : '' ?>><?= h($designation['name']) ?></option>
-                            <?php endforeach; ?>
-                        </select>
-                        <div class="form-text">HR Manager is selected by default. The account still receives full Company Admin permissions.</div>
-                    </div>
                     <div class="col-md-6"><label class="form-label">Password</label><input class="form-control" type="password" name="password" required></div>
                     <div class="col-md-6"><label class="form-label">Confirm password</label><input class="form-control" type="password" name="password_confirmation" required></div>
                     <div class="col-12"><p class="small text-secondary mb-0">Use at least 10 characters with uppercase, lowercase, number, and symbol.</p></div>

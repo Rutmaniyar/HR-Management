@@ -7,7 +7,7 @@ HR System is an open-source PHP 8+ HR and payroll application designed for stand
 - Browser installer with requirement checks, database test/import, company setup, admin setup, SMTP setup, and installer lock.
 - Secure authentication, password reset flow, password change, session hardening, CSRF protection, login throttling, and RBAC.
 - Roles for Company Admin, HR Manager, Payroll Officer, Manager/Supervisor, and Employee.
-- Starter designations for HR, management, finance, payroll, team leadership, employees, and interns.
+- General starter designations available in employee create and edit dropdowns.
 - Employee management with Work, Resume, Personal, Payroll, Documents, Activity Log, and Settings tabs.
 - Employee self-service for profile updates, documents, attendance, leave, expenses, payslips, appraisals, and password changes.
 - Clock in/out with duplicate open-session prevention, IP/user agent, optional geolocation, late/early/missing-checkout flags, corrections, audit logs, and CSV export.
@@ -33,9 +33,8 @@ HR System is an open-source PHP 8+ HR and payroll application designed for stand
    - `config`
 4. Open `https://your-domain.example/install/` in a browser.
 5. Follow the setup wizard.
-6. The first administrator defaults to the HR Manager designation; choose another designation during setup when appropriate.
-7. After installation, the wizard creates `storage/installed.lock` and redirects to login.
-8. If your host allows it, remove write permissions from `config` after `config/database.php` has been created.
+6. After installation, the wizard creates `storage/installed.lock` and redirects to login.
+7. If your host allows it, remove write permissions from `config` after `config/database.php` has been created.
 
 ## Cron Jobs
 

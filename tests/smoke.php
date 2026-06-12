@@ -12,7 +12,7 @@ $requiredFiles = [
     'database/demo.sql',
     'database/migrations/2026_05_02_000001_architecture_baseline.sql',
     'database/migrations/2026_05_02_000002_attendance_open_session_constraint.sql',
-    'database/migrations/2026_06_12_000001_default_designations.sql',
+    'database/migrations/2026_06_12_000002_general_designations.sql',
     'public/manifest.json',
     'public/service-worker.js',
     'cron/document_expiry.php',
@@ -57,18 +57,20 @@ if (!str_contains($schema, "CONSTRAINT_NAME = 'fk_departments_manager'")) {
 }
 
 $seeds = file_get_contents($root . '/database/seeds.sql');
-$designationMigration = file_get_contents($root . '/database/migrations/2026_06_12_000001_default_designations.sql');
-$installer = file_get_contents($root . '/install/index.php');
-foreach (['HR Manager', 'HR Officer', 'Managing Director', 'Operations Manager', 'Finance Manager', 'Payroll Officer', 'Department Manager', 'Team Leader', 'Employee', 'Intern'] as $designation) {
+$designationMigration = file_get_contents($root . '/database/migrations/2026_06_12_000002_general_designations.sql');
+$employeeIndex = file_get_contents($root . '/app/Views/employees/index.php');
+$employeeShow = file_get_contents($root . '/app/Views/employees/show.php');
+$employeeController = file_get_contents($root . '/app/Controllers/EmployeeController.php');
+foreach (['Managing Director', 'General Manager', 'Operations Manager', 'Department Manager', 'Team Leader', 'Administrator', 'Senior Employee', 'Employee', 'Assistant', 'Intern'] as $designation) {
     if (!str_contains($seeds, "('" . $designation . "'") || !str_contains($designationMigration, "('" . $designation . "'")) {
-        fwrite(STDERR, "Missing starter designation: {$designation}\n");
+        fwrite(STDERR, "Missing general designation: {$designation}\n");
         exit(1);
     }
 }
-if (!str_contains($installer, 'name="designation_id"')
-    || !str_contains($installer, "name = \"HR Manager\"")
-    || !str_contains($installer, 'designation_id, employment_status')) {
-    fwrite(STDERR, "Installer does not assign the selected admin designation.\n");
+if (!str_contains($employeeIndex, 'name="designation_id"')
+    || !str_contains($employeeShow, 'name="designation_id"')
+    || !str_contains($employeeController, 'SELECT * FROM designations WHERE status = "active" ORDER BY name')) {
+    fwrite(STDERR, "Employee designation dropdown support is incomplete.\n");
     exit(1);
 }
 
