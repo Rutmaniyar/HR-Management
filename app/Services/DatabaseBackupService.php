@@ -14,15 +14,40 @@ final class DatabaseBackupService
             throw new RuntimeException('Could not create the database backup directory.');
         }
 
-        $handle = fopen($file, 'wb');
+        if ($pdo->inTransaction()) {
+            throw new RuntimeException('Backups must run outside an existing transaction.');
+        }
+        $key = BackupArchive::key();
+        $handle = tmpfile();
         if ($handle === false) {
             throw new RuntimeException('Could not create the database backup file.');
         }
-        @chmod($file, 0600);
+        try {
+            $pdo->beginTransaction();
+            self::dump($pdo, $handle);
+            $pdo->commit();
+            rewind($handle);
+            BackupArchive::seal($handle, $file, $key);
+        } catch (\Throwable $error) {
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            throw $error;
+        } finally {
+            fclose($handle);
+        }
+    }
 
+    private static function dump(PDO $pdo, $handle): void
+    {
+        $bufferAttribute = PHP_VERSION_ID >= 80400 ? \Pdo\Mysql::ATTR_USE_BUFFERED_QUERY : PDO::MYSQL_ATTR_USE_BUFFERED_QUERY;
+        $buffered = $pdo->getAttribute($bufferAttribute);
         try {
             self::write($handle, "-- HR System automatic pre-update backup\n");
-            self::write($handle, '-- Created: ' . date('c') . "\n\n");
+            self::write($handle, '-- Created: ' . gmdate('c') . "\n\n");
+            if (getenv('OPENHR_UTC_STORAGE') === '1') {
+                self::write($handle, "SET SESSION time_zone='+00:00';\n");
+            }
             self::write($handle, "SET FOREIGN_KEY_CHECKS=0;\nSET SQL_MODE='NO_AUTO_VALUE_ON_ZERO';\n\n");
 
             $tables = $pdo->query("SHOW FULL TABLES WHERE Table_type = 'BASE TABLE'")->fetchAll(PDO::FETCH_NUM);
@@ -44,7 +69,7 @@ final class DatabaseBackupService
                 $columns = $pdo->query('SHOW COLUMNS FROM ' . $quotedTable)->fetchAll(PDO::FETCH_ASSOC);
                 $insertColumns = [];
                 foreach ($columns as $column) {
-                    if (stripos((string) ($column['Extra'] ?? ''), 'GENERATED') !== false) {
+                    if (preg_match('/\b(VIRTUAL|STORED|PERSISTENT) GENERATED\b/i', (string) ($column['Extra'] ?? ''))) {
                         continue;
                     }
                     $name = (string) ($column['Field'] ?? '');
@@ -59,6 +84,7 @@ final class DatabaseBackupService
                 }
 
                 $columnSql = implode(', ', array_map(static fn (string $column): string => '`' . $column . '`', $insertColumns));
+                $pdo->setAttribute($bufferAttribute, false);
                 $rows = $pdo->query("SELECT {$columnSql} FROM {$quotedTable}");
                 $batch = [];
 
@@ -84,6 +110,7 @@ final class DatabaseBackupService
                     }
                 }
                 $rows->closeCursor();
+                $pdo->setAttribute($bufferAttribute, $buffered);
 
                 if ($batch !== []) {
                     self::writeInsert($handle, $quotedTable, $columnSql, $batch);
@@ -93,7 +120,7 @@ final class DatabaseBackupService
 
             self::write($handle, "SET FOREIGN_KEY_CHECKS=1;\n");
         } finally {
-            fclose($handle);
+            $pdo->setAttribute($bufferAttribute, $buffered);
         }
     }
 
@@ -104,8 +131,12 @@ final class DatabaseBackupService
 
     private static function write($handle, string $content): void
     {
-        if (fwrite($handle, $content) === false) {
-            throw new RuntimeException('Could not write the database backup.');
+        $length = strlen($content);
+        for ($offset = 0; $offset < $length; $offset += $written) {
+            $written = fwrite($handle, substr($content, $offset));
+            if ($written === false || $written === 0) {
+                throw new RuntimeException('Could not write the database backup.');
+            }
         }
     }
 }

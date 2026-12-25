@@ -23,7 +23,8 @@ final class Csrf
     {
         if (!self::validate($_POST['_csrf'] ?? null)) {
             http_response_code(419);
-            exit('Security token expired. Please go back and try again.');
+            View::render('errors/419', ['title' => 'Form Expired']);
+            exit;
         }
     }
 }

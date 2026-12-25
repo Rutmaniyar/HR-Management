@@ -23,6 +23,43 @@ foreach (['space-4', 'radius-md', 'font-size-base', 'focus-ring', 'indigo', 'sla
     }
 }
 
+$tokenColor = static function (string $token) use ($css): ?string {
+    return preg_match('/--' . preg_quote($token, '/') . '\s*:\s*(#[0-9a-f]{6})/i', $css, $match)
+        ? strtolower($match[1])
+        : null;
+};
+$luminance = static function (string $hex): float {
+    $channels = [hexdec(substr($hex, 1, 2)), hexdec(substr($hex, 3, 2)), hexdec(substr($hex, 5, 2))];
+    $channels = array_map(static function (int $channel): float {
+        $value = $channel / 255;
+        return $value <= 0.03928 ? $value / 12.92 : (($value + 0.055) / 1.055) ** 2.4;
+    }, $channels);
+    return 0.2126 * $channels[0] + 0.7152 * $channels[1] + 0.0722 * $channels[2];
+};
+$contrast = static function (string $foreground, string $background) use ($luminance): float {
+    $light = max($luminance($foreground), $luminance($background));
+    $dark = min($luminance($foreground), $luminance($background));
+    return ($light + 0.05) / ($dark + 0.05);
+};
+foreach ([
+    ['color-text', 'color-surface-app'],
+    ['color-muted', 'color-surface'],
+    ['color-primary', 'color-surface'],
+    ['teal', 'teal-soft'],
+    ['amber', 'amber-soft'],
+    ['rose', 'rose-soft'],
+] as [$foregroundToken, $backgroundToken]) {
+    $foreground = $tokenColor($foregroundToken);
+    $background = $tokenColor($backgroundToken);
+    if ($foreground === null || $background === null || $contrast($foreground, $background) < 4.5) {
+        $failures[] = "Color tokens --{$foregroundToken} and --{$backgroundToken} must meet WCAG AA text contrast.";
+    }
+}
+
+if (!str_contains($css, '--focus-ring: var(--primary);')) {
+    $failures[] = 'Focus indicators must use the full semantic accent color.';
+}
+
 if (preg_match('/nth-child\([^)]*\)\s+\.metric/i', $css)) {
     $failures[] = 'Metric colors must use explicit tone classes, not column order selectors.';
 }

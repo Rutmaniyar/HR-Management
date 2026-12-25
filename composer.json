@@ -1,0 +1,10 @@
+{
+  "name":"openhr/hr-system",
+  "require":{
+    "php": ">=8.1",
+    "defuse/php-encryption": "~2.4",
+    "phpmailer/phpmailer": "^7.0",
+    "spomky-labs/otphp": "^11.3"
+  },
+  "config":{"platform":{"php":"8.1.33"},"allow-plugins":false,"sort-packages":true}
+}

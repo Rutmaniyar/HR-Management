@@ -1,22 +1,22 @@
 {
   "name": "HR System",
   "short_name": "HR System",
-  "start_url": "/dashboard",
-  "scope": "/",
+  "start_url": "../dashboard",
+  "scope": "../",
   "display": "standalone",
   "background_color": "#f6f7fb",
   "theme_color": "#1f6feb",
   "icons": [
     {
-      "src": "/public/assets/icon.svg",
+      "src": "assets/icon.svg",
       "sizes": "any",
       "type": "image/svg+xml",
       "purpose": "any maskable"
     }
   ],
   "shortcuts": [
-    { "name": "Clock in", "url": "/attendance", "description": "Open attendance" },
-    { "name": "Leave", "url": "/leave", "description": "Request leave" },
-    { "name": "Documents", "url": "/documents", "description": "View documents" }
+    { "name": "Clock in", "url": "../attendance", "description": "Open attendance" },
+    { "name": "Leave", "url": "../leave", "description": "Request leave" },
+    { "name": "Documents", "url": "../documents", "description": "View documents" }
   ]
 }

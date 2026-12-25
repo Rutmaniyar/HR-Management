@@ -25,4 +25,17 @@ abstract class Controller
             exit;
         }
     }
+
+    protected function abort(int $status, string $message = ''): never
+    {
+        if (!in_array($status, [403, 404], true)) {
+            throw new \InvalidArgumentException('Unsupported error status.');
+        }
+        http_response_code($status);
+        View::render('errors/' . $status, [
+            'message' => $message,
+            'title' => $status === 403 ? 'Access Denied' : 'Page Not Found',
+        ]);
+        exit;
+    }
 }

@@ -28,14 +28,12 @@ final class SoftwareUpdater
         $state = $this->readState();
         $currentSha = $this->currentSha($state);
         $currentVersion = $this->currentVersion($state);
-        $token = $this->token($state);
-        $interval = max(300, (int) ($this->config['check_interval'] ?? 21600));
-        $checkedAt = strtotime((string) ($state['checked_at'] ?? '')) ?: 0;
 
-        if (!$force && !empty($state['latest_version']) && $checkedAt > time() - $interval) {
+        if (!$force) {
             return $this->statusPayload($state, $currentSha, $currentVersion, true);
         }
 
+        $token = $this->token($state);
         try {
             $latest = $this->latestRelease($token);
         } catch (\Throwable $exception) {
@@ -78,6 +76,9 @@ final class SoftwareUpdater
 
     public function applyLatest(): array
     {
+        if (getenv('OPENHR_CONTAINER') === '1') {
+            throw new RuntimeException('Deploy a new image through Coolify.');
+        }
         $this->assertRuntimeRequirements(true);
 
         $state = $this->readState();
@@ -105,13 +106,12 @@ final class SoftwareUpdater
             $this->makeDirectory($workspace);
             $this->makeDirectory($backupRoot);
 
-            DatabaseBackupService::create(Database::connection(), $backupRoot . '/database.sql');
-
             $archive = $workspace . '/' . $latest['archive_name'];
             $this->downloadReleaseAssets($latest, $archive, $workspace . '/' . $latest['checksum_name']);
             $staging = $workspace . '/staging';
             $manifest = $this->extractArchive($archive, $staging);
             $this->validatePackage($staging, $manifest, $latest);
+            DatabaseBackupService::create(Database::connection(), $backupRoot . '/database.sql.enc');
 
             $oldManifest = array_values(array_filter((array) ($state['managed_files'] ?? []), 'is_string'));
             $backup = $this->backupFiles(array_values(array_unique(array_merge($manifest, $oldManifest))), $backupRoot . '/files');
@@ -123,7 +123,7 @@ final class SoftwareUpdater
             $state['applied_sha'] = $latest['sha'];
             $state['applied_version'] = $latest['version'];
             $state['applied_tag'] = $latest['tag'];
-            $state['applied_at'] = date('c');
+            $state['applied_at'] = gmdate('c');
             $state = $this->storeLatestRelease($state, $latest);
             $state['managed_files'] = $manifest;
             $state['last_backup'] = $this->relativePath($backupRoot);
@@ -174,7 +174,8 @@ final class SoftwareUpdater
         }
         $archiveName = $assetPrefix . '-v' . $version . '.tar.gz';
         $checksumName = $archiveName . '.sha256';
-        $assets = $this->releaseAssets((array) ($response['assets'] ?? []), [$archiveName, $checksumName]);
+        $signatureName = $checksumName . '.sig';
+        $assets = $this->releaseAssets((array) ($response['assets'] ?? []), [$archiveName, $checksumName, $signatureName]);
         $sha = $this->resolveTagCommit($tag, $token);
 
         return [
@@ -188,6 +189,7 @@ final class SoftwareUpdater
             'archive_url' => $assets[$archiveName],
             'checksum_name' => $checksumName,
             'checksum_url' => $assets[$checksumName],
+            'signature_url' => $assets[$signatureName],
         ];
     }
 
@@ -277,7 +279,6 @@ final class SoftwareUpdater
         $body = curl_exec($curl);
         $status = (int) curl_getinfo($curl, CURLINFO_RESPONSE_CODE);
         $error = curl_error($curl);
-        curl_close($curl);
 
         if (!is_string($body) || $status !== 200) {
             if ($status === 404 && str_ends_with($url, '/releases/latest')) {
@@ -301,6 +302,8 @@ final class SoftwareUpdater
     {
         $maxBytes = max(5, (int) ($this->config['max_archive_mb'] ?? 50)) * 1024 * 1024;
         $this->downloadReleaseAsset((string) $release['checksum_url'], $checksum, 16384);
+        $this->downloadReleaseAsset((string) $release['signature_url'], $checksum . '.sig', 4096);
+        $this->verifyReleaseSignature($checksum, $checksum . '.sig');
         $expectedHash = $this->checksumFromFile($checksum, (string) $release['archive_name']);
         $this->downloadReleaseAsset((string) $release['archive_url'], $archive, $maxBytes, 100);
 
@@ -340,7 +343,6 @@ final class SoftwareUpdater
         $downloadStatus = (int) curl_getinfo($curl, CURLINFO_RESPONSE_CODE);
         $effectiveUrl = (string) curl_getinfo($curl, CURLINFO_EFFECTIVE_URL);
         $downloadError = curl_error($curl);
-        curl_close($curl);
         fclose($handle);
 
         $effectiveHost = strtolower((string) parse_url($effectiveUrl, PHP_URL_HOST));
@@ -364,11 +366,27 @@ final class SoftwareUpdater
         }
     }
 
+    private function verifyReleaseSignature(string $file, string $signatureFile): void
+    {
+        // The trusted key is supplied by the operator independently of the downloaded release.
+        $pem = (string) getenv('OPENHR_RELEASE_PUBLIC_KEY_PEM');
+        $publicKey = $pem === '' ? false : openssl_pkey_get_public($pem);
+        if (!$publicKey) {
+            throw new RuntimeException('Configure OPENHR_RELEASE_PUBLIC_KEY_PEM with the verified release public key before updating.');
+        }
+        $manifest = file_get_contents($file);
+        $signature = file_get_contents($signatureFile);
+        if ($manifest === false || $signature === false || $signature === ''
+            || openssl_verify($manifest, $signature, $publicKey, OPENSSL_ALGO_SHA256) !== 1) {
+            throw new RuntimeException('Release signature verification failed. No update was installed.');
+        }
+    }
+
     private function checksumFromFile(string $file, string $archiveName): string
     {
         $contents = file_get_contents($file);
         if (!is_string($contents) || !preg_match(
-            '/^([a-f0-9]{64})\s+\*?' . preg_quote($archiveName, '/') . '\s*$/i',
+            '/^([a-f0-9]{64})[ \t]+\*?' . preg_quote($archiveName, '/') . '\r?$/im',
             trim($contents),
             $matches
         )) {
@@ -455,6 +473,10 @@ final class SoftwareUpdater
             'app/bootstrap.php',
             'app/Services/MigrationRunner.php',
             'app/Services/SoftwareUpdater.php',
+            'vendor/autoload.php',
+            'vendor/defuse/php-encryption/src/File.php',
+            'vendor/phpmailer/phpmailer/src/PHPMailer.php',
+            'vendor/spomky-labs/otphp/src/TOTP.php',
             'config/app.php',
             'database/schema.sql',
             'routes/web.php',
@@ -495,6 +517,10 @@ final class SoftwareUpdater
         }
         if ($release !== null && (string) $metadata['version'] !== (string) ($release['version'] ?? '')) {
             throw new RuntimeException('The update package version does not match the GitHub Release.');
+        }
+        $minimumPhp = (string) ($metadata['minimum_php'] ?? '');
+        if (!preg_match('/^[0-9]+\.[0-9]+\.[0-9]+$/', $minimumPhp) || version_compare(PHP_VERSION, $minimumPhp, '<')) {
+            throw new RuntimeException('The update package requires a newer PHP version.');
         }
         if ($release !== null
             && ((string) ($metadata['tag'] ?? '') !== (string) ($release['tag'] ?? '')
@@ -648,6 +674,7 @@ final class SoftwareUpdater
             'applied_at' => (string) ($state['applied_at'] ?? ''),
             'last_backup' => (string) ($state['last_backup'] ?? ''),
             'token_saved' => !empty($state['github_token_encrypted']),
+            'keys_configured' => (bool) getenv('OPENHR_RELEASE_PUBLIC_KEY_PEM') && (bool) getenv('OPENHR_BACKUP_KEY'),
             'error' => $error,
         ];
     }
@@ -660,7 +687,7 @@ final class SoftwareUpdater
         $state['latest_message'] = $release['message'];
         $state['latest_date'] = $release['date'];
         $state['latest_url'] = $release['url'];
-        $state['checked_at'] = date('c');
+        $state['checked_at'] = gmdate('c');
         return $state;
     }
 
@@ -806,7 +833,7 @@ final class SoftwareUpdater
         if ($handle === false) {
             throw new RuntimeException('Another software update is already running.');
         }
-        fwrite($handle, date('c') . PHP_EOL);
+        fwrite($handle, gmdate('c') . PHP_EOL);
         fflush($handle);
         return $handle;
     }

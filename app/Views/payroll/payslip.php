@@ -4,7 +4,7 @@
             <h1 class="h4">Payslip</h1>
             <p class="text-secondary mb-0"><?= e($payslip['period_name']) ?> · <?= e($payslip['start_date']) ?> to <?= e($payslip['end_date']) ?></p>
         </div>
-        <button class="btn btn-outline-secondary print-hide" onclick="window.print()"><i class="bi bi-printer" aria-hidden="true"></i> PDF</button>
+        <button class="btn btn-outline-secondary print-hide" onclick="window.print()"><i class="bi bi-printer" aria-hidden="true"></i> Print or save PDF</button>
     </div>
     <div class="row mb-4">
         <div class="col-md-6"><strong><?= e($payslip['legal_name']) ?></strong><div class="text-secondary"><?= e($payslip['employee_number']) ?></div></div>

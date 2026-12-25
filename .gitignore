@@ -27,6 +27,15 @@
 
 /debug.log
 
+# Always exclude generated credentials and state, even if directory rules change.
+/config/database.php
+/config/app.key.php
+/storage/update-state.json
+/storage/installed.lock
+/storage/license.json
+/.env
+/.env.*
+
 # Private runtime material, signing output and local deployment files.
 .env
 .env.*

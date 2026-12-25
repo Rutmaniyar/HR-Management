@@ -2,7 +2,7 @@
 
 return [
     'name' => 'HR System',
-    'version' => '1.1.0',
+    'version' => '1.2.0',
     'debug' => false,
     'timezone' => 'Europe/London',
     'session_name' => 'hr_system_session',
@@ -12,12 +12,13 @@ return [
         'repository' => 'Rutmaniyar/HR-Management',
         'channel' => 'stable',
         'asset_prefix' => 'hr-system',
-        'baseline_sha' => '9818191ad1fbb355c70f238e6d37a24e55d3f305',
+        'baseline_sha' => '4d7ee15e5012cfa4f824b076e6e2406670427d44',
         'check_interval' => 21600,
         'max_archive_mb' => 50,
         'max_extracted_mb' => 200,
     ],
     'upload_max_mb' => 10,
+    'upload_records_per_employee' => 100,
     'allowed_upload_mimes' => [
         'application/pdf',
         'image/jpeg',

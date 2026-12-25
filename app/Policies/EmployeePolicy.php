@@ -3,6 +3,7 @@
 namespace App\Policies;
 
 use App\Core\Auth;
+use App\Support\FeatureRegistry;
 
 final class EmployeePolicy
 {
@@ -17,8 +18,9 @@ final class EmployeePolicy
             return true;
         }
 
-        return (int) ($user['employee_id'] ?? 0) === (int) $employee['id']
-            || (int) ($user['employee_id'] ?? 0) === (int) ($employee['manager_id'] ?? 0);
+        $employeeId = (int) ($user['employee_id'] ?? 0);
+        return $employeeId > 0 && ($employeeId === (int) $employee['id']
+            || $employeeId === (int) ($employee['manager_id'] ?? 0));
     }
 
     public static function canViewSensitivePersonal(int $employeeId): bool
@@ -33,7 +35,7 @@ final class EmployeePolicy
 
     public static function canViewActivityLog(): bool
     {
-        return Auth::can('view_activity_logs');
+        return FeatureRegistry::enabled('activity_logs') && Auth::can('view_activity_logs');
     }
 
     public static function isOwnEmployee(int $employeeId): bool

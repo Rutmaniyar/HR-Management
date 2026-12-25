@@ -9,6 +9,9 @@ final class MigrationRunner
 {
     public static function run(PDO $pdo, string $directory): array
     {
+        if (getenv('OPENHR_UTC_STORAGE') === '1') {
+            $pdo->exec("SET SESSION time_zone = '+00:00'");
+        }
         self::ensureTable($pdo);
 
         if (!is_dir($directory)) {

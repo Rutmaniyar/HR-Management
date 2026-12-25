@@ -7,11 +7,12 @@
 - Session cookies configured as HTTP-only, SameSite=Lax, and secure when HTTPS is active.
 - CSRF token validation on POST routes.
 - RBAC checks on protected routes.
-- Login attempt throttling by email/IP.
+- Progressive login throttling by account and address. Optional authenticator codes and one-use recovery codes. Sign-in email changes require reauthentication and confirmation from both mailboxes.
 - Password reset request throttling and email-only reset delivery.
 - Escaped output through `e()`.
 - Response security headers from PHP and `.htaccess`.
-- Private upload storage under `storage/`.
+- Private upload storage supports OPENHR_PRIVATE_STORAGE outside the site. The fallback under storage requires verified static access protection. See [deployment checks](PRIVATE_UPLOADS.md).
+- Use [restricted runtime grants](OPERATIONS_1_2.md) for append-only activity history. A database administrator can still modify stored data.
 - `.htaccess` denies access to `app`, `config`, `database`, `routes`, and `storage`.
 - `.htaccess` also denies web access to cron scripts, docs, tests, graph output, local dev router, and common backup/log file extensions.
 - Document downloads stream through `DocumentController::download`.

@@ -1,0 +1,63 @@
+name: Verify OpenHR ARM64 image
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: openhr-container-check
+  cancel-in-progress: false
+
+jobs:
+  arm64:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env:
+      IMAGE: openhr:verify-${{ github.sha }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+        with:
+          platforms: arm64
+          cache-image: false
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        with:
+          cache-binary: false
+      - name: Build the production target without publishing it
+        env:
+          BUILDX_METADATA_PROVENANCE: min
+        run: |
+          set -euo pipefail
+          docker buildx build --platform linux/arm64 --target runtime --load \
+            --metadata-file "$RUNNER_TEMP/build.json" --tag "$IMAGE" .
+          docker image save --output "$RUNNER_TEMP/openhr.tar" "$IMAGE"
+      - name: Generate the SBOM and check for embedded secrets and vulnerable dependencies
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          curl --fail --silent --show-error --location --retry 3 \
+            https://github.com/aquasecurity/trivy/releases/download/v0.77.0/trivy_0.77.0_Linux-64bit.tar.gz \
+            -o trivy.tar.gz
+          echo 'c9504e6ff8184b91e8e7266c84ad8538f76347f1e5488e07cb083855883cd9a6  trivy.tar.gz' | sha256sum --check
+          tar -xzf trivy.tar.gz trivy
+          ./trivy image --input openhr.tar --format cyclonedx --output sbom.json
+          ./trivy image --input openhr.tar --scanners vuln,secret --format json --output scan.json
+          # Keep the raw reports local to the disposable runner. Never log matching secret content.
+          jq -e '{
+            secrets: ([.Results[]?.Secrets[]?] | length),
+            high_or_critical: ([.Results[]?.Vulnerabilities[]? | select(.Severity == "CRITICAL" or .Severity == "HIGH")] | length)
+          }' scan.json > counts.json
+          {
+            echo "Commit $GITHUB_SHA"
+            docker image inspect --format 'Image {{.Id}} ({{.Size}} bytes)' "$IMAGE"
+            jq -r '"SBOM components: \(.components | length)"' sbom.json
+            sha256sum sbom.json build.json
+            cat counts.json
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+          jq -e '.secrets == 0 and .high_or_critical == 0' counts.json
+      - name: Verify the container lifecycle on an isolated network
+        run: bash tests/container.sh "$IMAGE"

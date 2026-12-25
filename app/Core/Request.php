@@ -13,7 +13,11 @@ final class Request
     {
         $uri = parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH) ?: '/';
         $scriptDir = str_replace('\\', '/', dirname($_SERVER['SCRIPT_NAME'] ?? ''));
-        if ($scriptDir !== '/' && $scriptDir !== '.' && str_starts_with($uri, $scriptDir)) {
+        if (str_ends_with($scriptDir, '/public')) {
+            $scriptDir = substr($scriptDir, 0, -7);
+        }
+        if ($scriptDir !== '' && $scriptDir !== '/' && $scriptDir !== '.'
+            && ($uri === $scriptDir || str_starts_with($uri, $scriptDir . '/'))) {
             $uri = substr($uri, strlen($scriptDir));
         }
         if (str_starts_with($uri, '/public/')) {

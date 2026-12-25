@@ -1,0 +1,16 @@
+#!/bin/sh
+set -eu
+umask 027
+if [ "$1" = apache2 ]; then
+    export APACHE_RUN_USER=www-data APACHE_RUN_GROUP=www-data
+    export APACHE_RUN_DIR=/tmp/openhr-httpd APACHE_LOCK_DIR=/tmp/openhr-httpd
+    export APACHE_PID_FILE=/tmp/openhr-httpd/apache.pid APACHE_LOG_DIR=/tmp/openhr-httpd
+    mkdir -p "$APACHE_RUN_DIR" storage/cache storage/uploads storage/backups storage/logs storage/sessions
+    if [ -n "${OPENHR_TRUSTED_PROXY:-}" ]; then
+        php -r 'exit(filter_var(getenv("OPENHR_TRUSTED_PROXY"), FILTER_VALIDATE_IP) ? 0 : 1);'
+        set -- "$@" -DOPENHR_TRUSTED_PROXY
+    fi
+    # Override Debian's main error path so PHP and Apache errors reach Docker.
+    set -- "$@" -c 'ErrorLog /dev/stderr'
+fi
+exec "$@"

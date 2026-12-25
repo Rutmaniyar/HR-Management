@@ -14,12 +14,12 @@
         <form method="post" action="<?= url('login') ?>" class="vstack gap-3">
             <?= csrf_field() ?>
             <div>
-                <label class="form-label">Email</label>
-                <input class="form-control form-control-lg" type="email" name="email" autocomplete="email" required autofocus>
+                <label class="form-label" for="auth-email">Email</label>
+                <input id="auth-email" class="form-control form-control-lg" type="email" name="email" autocomplete="username" required autofocus>
             </div>
             <div>
-                <label class="form-label">Password</label>
-                <input class="form-control form-control-lg" type="password" name="password" autocomplete="current-password" required>
+                <label class="form-label" for="auth-password">Password</label>
+                <input id="auth-password" class="form-control form-control-lg" type="password" name="password" autocomplete="current-password" required>
             </div>
             <button class="btn btn-primary btn-lg"><i class="bi bi-box-arrow-in-right" aria-hidden="true"></i> Sign in</button>
             <a class="small text-decoration-none" href="<?= url('password/forgot') ?>">Forgot password?</a>

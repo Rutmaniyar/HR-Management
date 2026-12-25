@@ -1,0 +1,11 @@
+# Private file storage
+
+For a new installation, create an empty directory outside the application and web document root. Give only the account running PHP and its scheduled tasks access. Configure the same absolute directory for PHP and every cron command using the environment variable `OPENHR_PRIVATE_STORAGE`. The directory itself is the upload root. A PDF with a database path of `storage/uploads/rtw/2026/12/check.pdf` will be stored in `rtw/2026/12/check.pdf` beneath this directory.
+
+On hosts supporting Apache environment variables, set `SetEnv OPENHR_PRIVATE_STORAGE /home/account/openhr-private` in host configuration. Supply the same variable to cPanel jobs, for example `OPENHR_PRIVATE_STORAGE=/home/account/openhr-private php /home/account/public_html/cron/document_expiry.php`. Replace example paths with actual host paths. Confirm the host passes the setting to PHP. A missing variable selects the existing installation's `storage/uploads` folder. An invalid configured path fails closed. The installer checks writability.
+
+For existing installations, pause writes and cron jobs, back up the database, app key and all uploads, and copy the complete contents of `storage/uploads` into the private directory. Preserve subdirectories and filenames. Set the variable for both PHP and cron, verify permissions and compare file counts and hashes. Verify an employee document, company document, logo and protected Right to Work PDF. Verify denial for another employee. Retire the old copies from the web root after verification and keep the protected backup. Resume jobs and writes. To revert the location, first bring the original protected directory up to date with any new uploads while writes remain paused.
+
+If the host requires the default storage folder, preserve the root and storage Apache rules, disable any direct delivery that bypasses Apache access rules and test through the public domain using a harmless temporary marker. Require a 403 or 404 response when signed out. Verify separately that CDN caching and alternate domains cannot serve the marker. Delete the marker afterwards. Repeat after hosting or caching changes. Never place confidential records on a host that fails this check.
+
+Run `php tests/private-storage.php` to exercise isolated path resolution. Actual HTTP verification must also use the target host's delivery path.

@@ -46,7 +46,7 @@ $caption = $caption ?? ($empty['title'] ?? 'Data table');
                             $cell = e((string) $value);
                         }
                         ?>
-                        <td class="<?= e($column['class'] ?? '') ?>"><?= $cell ?></td>
+                        <td class="<?= e($column['class'] ?? '') ?>"><div class="table-cell-value"><?= $cell ?></div></td>
                     <?php endforeach; ?>
                 </tr>
             <?php endforeach; ?>

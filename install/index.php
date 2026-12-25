@@ -2,18 +2,36 @@
 
 declare(strict_types=1);
 
+if (getenv('OPENHR_CONTAINER') === '1') {
+    header('Cache-Control: no-store');
+    $token = (string) getenv('OPENHR_INSTALL_TOKEN');
+    if (is_file(dirname(__DIR__) . '/storage/installed.lock') || strlen($token) < 32) {
+        http_response_code(403);
+        exit('Installer locked');
+    }
+    if (($_SERVER['PHP_AUTH_USER'] ?? '') !== 'setup' || !hash_equals($token, $_SERVER['PHP_AUTH_PW'] ?? '')) {
+        header('WWW-Authenticate: Basic realm="OpenHR setup"');
+        http_response_code(401);
+        exit('Installer authentication required');
+    }
+    session_set_cookie_params(['secure' => true, 'httponly' => true, 'samesite' => 'Strict']);
+    ini_set('session.use_strict_mode', '1');
+}
 session_name('hr_system_install');
 session_start();
+header('Cache-Control: private, no-store');
 
 $basePath = dirname(__DIR__);
 $lockFile = $basePath . '/storage/installed.lock';
 
 require_once $basePath . '/app/Services/MigrationRunner.php';
+require_once $basePath . '/app/Services/PrivateStorage.php';
 require_once $basePath . '/app/Support/ReferenceData.php';
+require_once $basePath . '/app/Support/PublicUrl.php';
 
 if (is_file($lockFile)) {
     http_response_code(403);
-    echo '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Installer Locked</title><link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet"></head><body class="bg-light"><main class="container py-5"><div class="alert alert-warning" role="alert"><h1 class="h4">Installer is locked</h1><p>HR System is already installed. Delete <code>storage/installed.lock</code> only if you intentionally need to reinstall from a trusted maintenance session.</p><a class="btn btn-primary" href="../login">Go to login</a></div></main></body></html>';
+    echo '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Installer Locked</title><link href="../public/assets/vendor/bootstrap/bootstrap.min.css" rel="stylesheet"></head><body class="bg-light"><main class="container py-5"><div class="alert alert-warning" role="alert"><h1 class="h4">Installer is locked</h1><p>HR System is already installed. Delete <code>storage/installed.lock</code> only if you intentionally need to reinstall from a trusted maintenance session.</p><a class="btn btn-primary" href="../login">Go to login</a></div></main></body></html>';
     exit;
 }
 
@@ -27,7 +45,9 @@ function installer_token(): string
 
 function check_installer_token(): void
 {
-    if (!hash_equals($_SESSION['_installer_csrf'] ?? '', $_POST['_csrf'] ?? '')) {
+    $expected = $_SESSION['_installer_csrf'] ?? null;
+    $provided = $_POST['_csrf'] ?? null;
+    if (!is_string($expected) || $expected === '' || !is_string($provided) || !hash_equals($expected, $provided)) {
         http_response_code(419);
         exit('Security token expired. Refresh and try again.');
     }
@@ -94,7 +114,7 @@ function store_branding_upload(string $basePath, string $field, string $prefix):
     }
 
     $relativeDir = 'storage/uploads/company/' . date('Y/m');
-    $dir = $basePath . '/' . $relativeDir;
+    $dir = \App\Services\PrivateStorage::path($basePath, $relativeDir);
     if (!is_dir($dir)) {
         mkdir($dir, 0755, true);
     }
@@ -109,19 +129,27 @@ function store_branding_upload(string $basePath, string $field, string $prefix):
 
 function requirement_checks(string $basePath): array
 {
-    $requiredExtensions = ['pdo', 'pdo_mysql', 'mbstring', 'fileinfo', 'openssl', 'json', 'curl'];
+    $requiredExtensions = ['pdo', 'pdo_mysql', 'mbstring', 'fileinfo', 'openssl', 'json', 'curl', 'phar', 'zlib'];
+    $dependencies = is_file($basePath . '/vendor/autoload.php')
+        && is_file($basePath . '/vendor/spomky-labs/otphp/src/TOTP.php')
+        && is_file($basePath . '/vendor/phpmailer/phpmailer/src/PHPMailer.php')
+        && is_file($basePath . '/vendor/defuse/php-encryption/src/File.php');
     $checks = [
-        ['label' => 'PHP 8.0+', 'ok' => version_compare(PHP_VERSION, '8.0.0', '>='), 'detail' => PHP_VERSION],
+        ['label' => 'Application dependencies', 'ok' => $dependencies, 'detail' => $dependencies ? 'Present' : 'Extract the complete release ZIP including vendor.'],
+        ['label' => 'PHP 8.1+', 'ok' => version_compare(PHP_VERSION, '8.1.0', '>='), 'detail' => PHP_VERSION],
     ];
 
     foreach ($requiredExtensions as $extension) {
         $checks[] = ['label' => 'PHP extension: ' . $extension, 'ok' => extension_loaded($extension), 'detail' => extension_loaded($extension) ? 'Loaded' : 'Missing'];
     }
 
-    $checks[] = ['label' => 'Image extension: gd or imagick', 'ok' => extension_loaded('gd') || extension_loaded('imagick'), 'detail' => extension_loaded('gd') ? 'GD loaded' : (extension_loaded('imagick') ? 'Imagick loaded' : 'Optional for logo processing')];
-
     foreach (['storage', 'storage/uploads', 'storage/logs', 'config'] as $path) {
-        $absolute = $basePath . '/' . $path;
+        try {
+            $absolute = $path === 'storage/uploads' ? \App\Services\PrivateStorage::root($basePath) : $basePath . '/' . $path;
+        } catch (RuntimeException $error) {
+            $checks[] = ['label' => 'Private uploads', 'ok' => false, 'detail' => $error->getMessage()];
+            continue;
+        }
         $checks[] = ['label' => $path . ' writable', 'ok' => is_dir($absolute) && is_writable($absolute), 'detail' => is_dir($absolute) ? (is_writable($absolute) ? 'Writable' : 'Not writable') : 'Missing'];
     }
 
@@ -137,12 +165,16 @@ function requirement_checks(string $basePath): array
 function pdo_from(array $db): PDO
 {
     $dsn = sprintf('mysql:host=%s;port=%s;dbname=%s;charset=utf8mb4', $db['host'], $db['port'], $db['database']);
-    return new PDO($dsn, $db['username'], $db['password'], [
+    $pdo = new PDO($dsn, $db['username'], $db['password'], [
         PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
         PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
         PDO::ATTR_EMULATE_PREPARES => false,
-        PDO::MYSQL_ATTR_USE_BUFFERED_QUERY => true,
+        (PHP_VERSION_ID >= 80400 ? \Pdo\Mysql::ATTR_USE_BUFFERED_QUERY : PDO::MYSQL_ATTR_USE_BUFFERED_QUERY) => true,
     ]);
+    if (getenv('OPENHR_UTC_STORAGE') === '1') {
+        $pdo->exec("SET SESSION time_zone = '+00:00'");
+    }
+    return $pdo;
 }
 
 function import_sql(PDO $pdo, string $file): void
@@ -292,12 +324,18 @@ try {
                 exit;
             }
 
+            if (getenv('OPENHR_UTC_STORAGE') === '1' && $pdo->query('SHOW TABLES')->fetchColumn() !== false) {
+                throw new RuntimeException('Choose an empty database for a fresh installation. Use the migration guide for existing data.');
+            }
             write_database_config($basePath, $db);
             import_sql($pdo, $basePath . '/database/schema.sql');
             \App\Services\MigrationRunner::run($pdo, $basePath . '/database/migrations');
             import_sql($pdo, $basePath . '/database/seeds.sql');
             if (!empty($_POST['demo_data'])) {
                 import_sql($pdo, $basePath . '/database/demo.sql');
+            }
+            if (getenv('OPENHR_UTC_STORAGE') === '1') {
+                $pdo->exec("INSERT INTO system_settings (setting_key, setting_value) VALUES ('openhr_timestamp_storage', 'utc-v1')");
             }
             unset($_SESSION['install']['db_password_encrypted']);
             $_SESSION['install']['db_ready'] = true;
@@ -307,6 +345,10 @@ try {
         }
 
         if ($step === 'company') {
+            $publicUrl = \App\Support\PublicUrl::normalise(is_string($_POST['public_url'] ?? null) ? $_POST['public_url'] : '');
+            if ($publicUrl === null) {
+                throw new RuntimeException('Enter a valid HTTPS public app URL (HTTP is allowed only for localhost).');
+            }
             $db = database_config_from_file($basePath);
             $pdo = pdo_from($db);
             $countries = \App\Support\ReferenceData::countries();
@@ -331,6 +373,8 @@ try {
                 !empty($_POST['show_company_name_app']) ? 1 : 0,
             ]);
             $pdo->prepare('UPDATE system_settings SET setting_value = ? WHERE setting_key = "default_currency"')->execute([\App\Support\ReferenceData::optionValue(strtoupper(trim($_POST['currency'] ?? 'GBP')), $currencies, 'GBP')]);
+            $pdo->prepare('INSERT INTO system_settings (setting_key, setting_value, setting_type, is_public) VALUES ("public_url", ?, "string", 0) ON DUPLICATE KEY UPDATE setting_value = VALUES(setting_value)')->execute([$publicUrl]);
+            $pdo->prepare('UPDATE rtw_settings SET app_base_url = ? WHERE id = 1')->execute([$publicUrl]);
             installer_flash('Company profile saved.');
             header('Location: ?step=admin');
             exit;
@@ -405,8 +449,17 @@ try {
         }
 
         if ($step === 'finish') {
+            $pdo = pdo_from(database_config_from_file($basePath));
+            $companyReady = $pdo->query('SELECT 1 FROM company_settings LIMIT 1')->fetchColumn();
+            $adminReady = $pdo->query('SELECT 1 FROM users u INNER JOIN user_roles ur ON ur.user_id = u.id INNER JOIN roles r ON r.id = ur.role_id WHERE r.slug = "company_admin" AND u.status = "active" AND u.deleted_at IS NULL LIMIT 1')->fetchColumn();
+            if (!$companyReady || !$adminReady) {
+                throw new RuntimeException('Complete company and admin setup before locking the installer.');
+            }
+            $lockContent = 'Installed at ' . date('c') . PHP_EOL;
+            if (file_put_contents($lockFile, $lockContent, LOCK_EX) !== strlen($lockContent)) {
+                throw new RuntimeException('Could not lock the installer. Check storage permissions and try again.');
+            }
             unset($_SESSION['install']);
-            file_put_contents($lockFile, 'Installed at ' . date('c') . PHP_EOL);
             session_destroy();
             header('Location: ../login');
             exit;
@@ -433,7 +486,8 @@ $payrollTaxModes = \App\Support\ReferenceData::payrollTaxModes();
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Install HR System</title>
-    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="../public/assets/vendor/bootstrap/bootstrap.min.css" rel="stylesheet">
+    <link href="../public/assets/css/app.css" rel="stylesheet">
     <style>
         body { background: #f6f7fb; }
         .installer-shell { max-width: 980px; }
@@ -448,7 +502,7 @@ $payrollTaxModes = \App\Support\ReferenceData::payrollTaxModes();
     <div class="d-flex flex-column flex-md-row justify-content-between gap-3 mb-4">
         <div>
             <h1 class="h3 mb-1">HR System Setup</h1>
-            <p class="text-secondary mb-0">Browser-based installer for shared hosting and cPanel.</p>
+            <p class="text-secondary mb-0">Set up your database, company and first administrator.</p>
         </div>
         <div class="d-flex flex-wrap gap-2 align-items-start">
             <?php foreach ($steps as $name): ?>
@@ -485,11 +539,11 @@ $payrollTaxModes = \App\Support\ReferenceData::payrollTaxModes();
                 <h2 class="h5">2. Database Setup</h2>
                 <form method="post" class="row g-3 mt-1">
                     <input type="hidden" name="_csrf" value="<?= h(installer_token()) ?>">
-                    <div class="col-md-6"><label class="form-label">Database host</label><input class="form-control" name="host" value="<?= h($storedDb['host']) ?>" required></div>
-                    <div class="col-md-2"><label class="form-label">Port</label><input class="form-control" name="port" value="<?= h($storedDb['port']) ?>" required></div>
-                    <div class="col-md-4"><label class="form-label">Database name</label><input class="form-control" name="database" value="<?= h($storedDb['database']) ?>" required></div>
-                    <div class="col-md-6"><label class="form-label">Username</label><input class="form-control" name="username" value="<?= h($storedDb['username']) ?>" required></div>
-                    <div class="col-md-6"><label class="form-label">Password</label><input class="form-control" type="password" name="password" autocomplete="new-password"><div class="form-text">Leave blank after a successful test to reuse the encrypted value for this installer session.</div></div>
+                    <div class="col-md-6"><label class="form-label" for="setup-host">Database host</label><input id="setup-host" class="form-control" name="host" value="<?= h($storedDb['host']) ?>" required></div>
+                    <div class="col-md-2"><label class="form-label" for="setup-port">Port</label><input id="setup-port" class="form-control" name="port" value="<?= h($storedDb['port']) ?>" required></div>
+                    <div class="col-md-4"><label class="form-label" for="setup-database">Database name</label><input id="setup-database" class="form-control" name="database" value="<?= h($storedDb['database']) ?>" required></div>
+                    <div class="col-md-6"><label class="form-label" for="setup-username">Username</label><input id="setup-username" class="form-control" name="username" value="<?= h($storedDb['username']) ?>" required></div>
+                    <div class="col-md-6"><label class="form-label" for="setup-password">Password</label><input id="setup-password" class="form-control" type="password" name="password" autocomplete="new-password"><div class="form-text">Leave blank after a successful test to reuse the encrypted value for this installer session.</div></div>
                     <div class="col-12"><label class="form-check"><input class="form-check-input" type="checkbox" name="demo_data" value="1"> <span class="form-check-label">Install demo records for UI, reporting, and accessibility smoke testing</span></label></div>
                     <div class="col-12 d-flex gap-2">
                         <button class="btn btn-outline-primary" name="action" value="test">Test Connection</button>
@@ -500,13 +554,14 @@ $payrollTaxModes = \App\Support\ReferenceData::payrollTaxModes();
                 <h2 class="h5">3. Company Setup</h2>
                 <form method="post" enctype="multipart/form-data" class="row g-3 mt-1">
                     <input type="hidden" name="_csrf" value="<?= h(installer_token()) ?>">
-                    <div class="col-md-6"><label class="form-label">Company name</label><input class="form-control" name="company_name" required></div>
-                    <div class="col-md-6"><label class="form-label">Company email</label><input class="form-control" type="email" name="company_email" required></div>
-                    <div class="col-md-4"><label class="form-label">Country</label><select class="form-select" name="country" required><?= option_tags($countries, 'United Kingdom', 'Select country') ?></select></div>
-                    <div class="col-md-4"><label class="form-label">Timezone</label><select class="form-select" name="timezone" required><?= option_tags($timezones, 'Europe/London', 'Select timezone') ?></select></div>
-                    <div class="col-md-4"><label class="form-label">Currency</label><select class="form-select" name="currency" required><?= option_tags($currencies, 'GBP', 'Select currency') ?></select></div>
-                    <div class="col-md-6"><label class="form-label">Payroll country</label><select class="form-select" name="payroll_country"><?= option_tags($countries, 'United Kingdom', 'Select payroll country') ?></select></div>
-                    <div class="col-md-6"><label class="form-label">Payroll tax mode</label><select class="form-select" name="payroll_tax_mode"><?= option_tags($payrollTaxModes, 'manual', 'Select tax mode') ?></select></div>
+                    <div class="col-md-6"><label class="form-label" for="setup-company_name">Company name</label><input id="setup-company_name" class="form-control" name="company_name" required></div>
+                    <div class="col-md-6"><label class="form-label" for="setup-company_email">Company email</label><input id="setup-company_email" class="form-control" type="email" name="company_email" required></div>
+                    <div class="col-12"><label class="form-label" for="install-public-url">Public app URL</label><input class="form-control" id="install-public-url" type="url" name="public_url" maxlength="255" placeholder="https://your-domain.example/hr" required><div class="form-text">Use the final HTTPS address, including any subdirectory. Local testing may use http://127.0.0.1.</div></div>
+                    <div class="col-md-4"><label class="form-label" for="setup-country">Country</label><select id="setup-country" class="form-select" name="country" required><?= option_tags($countries, 'United Kingdom', 'Select country') ?></select></div>
+                    <div class="col-md-4"><label class="form-label" for="setup-timezone">Timezone</label><select id="setup-timezone" class="form-select" name="timezone" required><?= option_tags($timezones, 'Europe/London', 'Select timezone') ?></select></div>
+                    <div class="col-md-4"><label class="form-label" for="setup-currency">Currency</label><select id="setup-currency" class="form-select" name="currency" required><?= option_tags($currencies, 'GBP', 'Select currency') ?></select></div>
+                    <div class="col-md-6"><label class="form-label" for="setup-payroll_country">Payroll country</label><select id="setup-payroll_country" class="form-select" name="payroll_country"><?= option_tags($countries, 'United Kingdom', 'Select payroll country') ?></select></div>
+                    <div class="col-md-6"><label class="form-label" for="setup-payroll_tax_mode">Payroll tax mode</label><select id="setup-payroll_tax_mode" class="form-select" name="payroll_tax_mode"><?= option_tags($payrollTaxModes, 'manual', 'Select tax mode') ?></select></div>
                     <div class="col-md-6">
                         <label class="form-label" for="install-logo">Logo</label>
                         <input class="form-control" id="install-logo" type="file" name="logo" accept=".png,.jpg,.jpeg,.webp,image/png,image/jpeg,image/webp">
@@ -525,10 +580,10 @@ $payrollTaxModes = \App\Support\ReferenceData::payrollTaxModes();
                 <h2 class="h5">4. Admin Account Setup</h2>
                 <form method="post" class="row g-3 mt-1">
                     <input type="hidden" name="_csrf" value="<?= h(installer_token()) ?>">
-                    <div class="col-md-6"><label class="form-label">Admin name</label><input class="form-control" name="name" required></div>
-                    <div class="col-md-6"><label class="form-label">Admin email</label><input class="form-control" type="email" name="email" required></div>
-                    <div class="col-md-6"><label class="form-label">Password</label><input class="form-control" type="password" name="password" required></div>
-                    <div class="col-md-6"><label class="form-label">Confirm password</label><input class="form-control" type="password" name="password_confirmation" required></div>
+                    <div class="col-md-6"><label class="form-label" for="setup-name">Admin name</label><input id="setup-name" class="form-control" name="name" required></div>
+                    <div class="col-md-6"><label class="form-label" for="setup-email">Admin email</label><input id="setup-email" class="form-control" type="email" name="email" required></div>
+                    <div class="col-md-6"><label class="form-label" for="initial-password">Password</label><input id="initial-password" class="form-control" type="password" name="password" autocomplete="new-password" required></div>
+                    <div class="col-md-6"><label class="form-label" for="setup-password_confirmation">Confirm password</label><input id="setup-password_confirmation" class="form-control" type="password" name="password_confirmation" autocomplete="new-password" required></div>
                     <div class="col-12"><p class="small text-secondary mb-0">Use at least 10 characters with uppercase, lowercase, number, and symbol.</p></div>
                     <div class="col-12"><button class="btn btn-primary">Create Admin</button></div>
                 </form>
@@ -536,13 +591,13 @@ $payrollTaxModes = \App\Support\ReferenceData::payrollTaxModes();
                 <h2 class="h5">5. SMTP Setup</h2>
                 <form method="post" class="row g-3 mt-1">
                     <input type="hidden" name="_csrf" value="<?= h(installer_token()) ?>">
-                    <div class="col-md-6"><label class="form-label">SMTP host</label><input class="form-control" name="host"></div>
-                    <div class="col-md-2"><label class="form-label">Port</label><input class="form-control" name="port" value="587"></div>
-                    <div class="col-md-4"><label class="form-label">Encryption</label><select class="form-select" name="encryption"><option value="tls">TLS</option><option value="ssl">SSL</option><option value="none">None</option></select></div>
-                    <div class="col-md-6"><label class="form-label">Username</label><input class="form-control" name="username"></div>
-                    <div class="col-md-6"><label class="form-label">Password</label><input class="form-control" type="password" name="password"></div>
-                    <div class="col-md-6"><label class="form-label">From email</label><input class="form-control" type="email" name="from_email"></div>
-                    <div class="col-md-6"><label class="form-label">From name</label><input class="form-control" name="from_name" value="HR System"></div>
+                    <div class="col-md-6"><label class="form-label" for="setup-host">SMTP host</label><input id="setup-host" class="form-control" name="host"></div>
+                    <div class="col-md-2"><label class="form-label" for="setup-port">Port</label><input id="setup-port" class="form-control" name="port" value="587"></div>
+                    <div class="col-md-4"><label class="form-label" for="setup-encryption">Encryption</label><select id="setup-encryption" class="form-select" name="encryption"><option value="tls">TLS</option><option value="ssl">SSL</option><option value="none">None</option></select></div>
+                    <div class="col-md-6"><label class="form-label" for="setup-username">Username</label><input id="setup-username" class="form-control" name="username"></div>
+                    <div class="col-md-6"><label class="form-label" for="setup-password">Password</label><input id="setup-password" class="form-control" type="password" name="password"></div>
+                    <div class="col-md-6"><label class="form-label" for="setup-from_email">From email</label><input id="setup-from_email" class="form-control" type="email" name="from_email"></div>
+                    <div class="col-md-6"><label class="form-label" for="setup-from_name">From name</label><input id="setup-from_name" class="form-control" name="from_name" value="HR System"></div>
                     <div class="col-12 d-flex gap-2">
                         <button class="btn btn-outline-primary" name="action" value="test">Test SMTP Server</button>
                         <button class="btn btn-primary" name="action" value="continue">Save SMTP</button>
@@ -567,5 +622,6 @@ $payrollTaxModes = \App\Support\ReferenceData::payrollTaxModes();
     </section>
 </main>
 <script src="installer.js" defer></script>
+<script src="../public/assets/js/search-select.js" defer></script>
 </body>
 </html>

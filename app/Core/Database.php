@@ -32,11 +32,22 @@ final class Database
         );
 
         try {
-            self::$pdo = new PDO($dsn, $config['username'], $config['password'], [
+            $pdo = new PDO($dsn, $config['username'], $config['password'], [
                 PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
                 PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
                 PDO::ATTR_EMULATE_PREPARES => false,
             ]);
+            $utc = getenv('OPENHR_UTC_STORAGE') === '1';
+            if ($utc) {
+                $pdo->exec("SET SESSION time_zone = '+00:00'");
+            }
+            if (is_file(BASE_PATH . '/storage/installed.lock')) {
+                $mode = $pdo->query("SELECT setting_value FROM system_settings WHERE setting_key='openhr_timestamp_storage'")->fetchColumn();
+                if (($utc && $mode !== 'utc-v1') || (!$utc && $mode !== false)) {
+                    throw new RuntimeException('Database time mode mismatch. See docs/UTC.md before enabling writes.');
+                }
+            }
+            self::$pdo = $pdo;
         } catch (PDOException $exception) {
             throw new RuntimeException('Database connection failed.');
         }

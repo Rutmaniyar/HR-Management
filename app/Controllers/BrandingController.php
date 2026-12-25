@@ -5,6 +5,7 @@ namespace App\Controllers;
 use App\Core\Database;
 use App\Core\Config;
 use App\Core\Security;
+use App\Services\PrivateStorage;
 
 final class BrandingController
 {
@@ -23,10 +24,8 @@ final class BrandingController
 
         $company = Database::fetch('SELECT logo_path, favicon_path FROM company_settings ORDER BY id LIMIT 1') ?? [];
         $relativePath = (string) ($company[$column] ?? '');
-        $path = $relativePath !== '' ? realpath(base_path($relativePath)) : false;
-        $allowedRoot = realpath(base_path('storage/uploads/company'));
-
-        if (!$path || !$allowedRoot || !str_starts_with($path, $allowedRoot . DIRECTORY_SEPARATOR) || !is_file($path)) {
+        $path = PrivateStorage::file($relativePath, 'company');
+        if (!$path) {
             http_response_code(404);
             exit;
         }
@@ -39,7 +38,7 @@ final class BrandingController
 
         header('Content-Type: ' . $mime);
         header('Content-Length: ' . filesize($path));
-        header('Cache-Control: public, max-age=86400');
+        header('Cache-Control: public, max-age=3600, must-revalidate');
         readfile($path);
         exit;
     }

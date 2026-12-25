@@ -1,0 +1,5 @@
+CREATE TABLE IF NOT EXISTS course_renewals (
+    course_id INT UNSIGNED PRIMARY KEY,
+    months_valid TINYINT UNSIGNED NOT NULL,
+    FOREIGN KEY (course_id) REFERENCES learning_courses(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

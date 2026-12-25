@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Core\TimeStorage;
 use App\Core\Database;
 
 final class AttendanceService
@@ -18,12 +19,20 @@ final class AttendanceService
     {
         $setting = Database::fetch('SELECT setting_value FROM system_settings WHERE setting_key = "workday_start" LIMIT 1');
         $start = $setting['setting_value'] ?? '09:00';
-        $clock = date('H:i', strtotime($clockInAt));
+        $clock = TimeStorage::local($clockInAt, 'H:i');
         return ['late_arrival' => $clock > $start ? 1 : 0];
     }
 
     public static function totalMinutes(string $clockInAt, string $clockOutAt): int
     {
-        return max(0, (int) floor((strtotime($clockOutAt) - strtotime($clockInAt)) / 60));
+        return max(0, (int) floor((TimeStorage::timestamp($clockOutAt) - TimeStorage::timestamp($clockInAt)) / 60));
+    }
+
+    public static function flagsForPeriod(string $clockInAt, string $clockOutAt): array
+    {
+        $endSetting = Database::fetch('SELECT setting_value FROM system_settings WHERE setting_key = "workday_end" LIMIT 1');
+        return self::flagsForClockIn($clockInAt) + [
+            'early_leaving' => TimeStorage::local($clockOutAt, 'H:i') < ($endSetting['setting_value'] ?? '17:00') ? 1 : 0,
+        ];
     }
 }

@@ -6,6 +6,10 @@ use App\Core\Csrf;
 
 function base_path(string $path = ''): string
 {
+    $path = ltrim($path, '/');
+    if ($path === 'storage/uploads' || str_starts_with($path, 'storage/uploads/')) {
+        return App\Services\PrivateStorage::path(BASE_PATH, $path);
+    }
     return BASE_PATH . ($path ? '/' . ltrim($path, '/') : '');
 }
 
@@ -29,10 +33,9 @@ function url(string $path = ''): string
 
 function absolute_url(string $path = ''): string
 {
-    $https = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off');
-    $scheme = $https ? 'https' : 'http';
-    $host = $_SERVER['HTTP_HOST'] ?? 'localhost';
-    return $scheme . '://' . $host . url($path);
+    $setting = \App\Core\Database::fetch('SELECT setting_value FROM system_settings WHERE setting_key = "public_url" LIMIT 1');
+    $base = \App\Support\PublicUrl::normalise((string) ($setting['setting_value'] ?? ''));
+    return $base === null ? '' : $base . ($path === '' ? '' : '/' . ltrim($path, '/'));
 }
 
 function asset(string $path): string
@@ -102,6 +105,13 @@ function money_fmt(float|int|string|null $value, string $currency = ''): string
 
 function app_log(string $message): void
 {
-    $line = '[' . date('Y-m-d H:i:s') . '] ' . $message . PHP_EOL;
+    if (getenv('OPENHR_CONTAINER') === '1') {
+        // Log the source of the failure without exception text, identifiers or mail content.
+        $caller = debug_backtrace(DEBUG_BACKTRACE_IGNORE_ARGS, 1)[0];
+        error_log(sprintf('OpenHR event %s UTC %s line %d', gmdate('Y-m-d H:i:s'),
+            basename($caller['file'] ?? 'unknown'), $caller['line'] ?? 0));
+        return;
+    }
+    $line = '[' . gmdate('Y-m-d H:i:s') . '] ' . $message . PHP_EOL;
     @file_put_contents(base_path('storage/logs/app.log'), $line, FILE_APPEND);
 }

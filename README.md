@@ -1,115 +1,78 @@
 # HR System
 
-HR System is an open-source PHP 8+ HR and payroll application designed for standard shared hosting and cPanel. It uses a clean MVC structure, MySQL/MariaDB, Bootstrap via CDN, vanilla JavaScript, private file storage, a browser installer, and cron-compatible maintenance scripts.
+HR System is a self-hosted HR and payroll application built with PHP, MySQL/MariaDB, Bootstrap, and vanilla JavaScript. The primary deployment target is Oracle Cloud Ampere A1 with Docker, Coolify, PHP 8.4 and MariaDB 10.11. Follow [deployment](docs/DEPLOYMENT.md), [UTC upgrades](docs/UTC.md) and [optional licensing](docs/LICENSING.md). For mobile integration see [personal API](docs/MOBILE.md).
 
-## Features
+## What it covers
 
-- Browser installer with requirement checks, database test/import, company setup, admin setup, SMTP setup, and installer lock.
-- Secure authentication, password reset flow, password change, session hardening, CSRF protection, login throttling, and RBAC.
-- Roles for Company Admin, HR Manager, Payroll Officer, Manager/Supervisor, and Employee.
-- General starter designations available in employee create and edit dropdowns.
-- Employee management with Work, Resume, Personal, Payroll, Documents, Activity Log, and Settings tabs.
-- Employee self-service for profile updates, documents, attendance, leave, expenses, payslips, appraisals, and password changes.
-- Clock in/out with duplicate open-session prevention, IP/user agent, optional geolocation, late/early/missing-checkout flags, corrections, audit logs, and CSV export.
-- Private document uploads/downloads, document types, expiry dates, expiry reminders, dashboard notifications, and email notifications.
-- Leave, expense, performance, payroll, reports, company settings, master data, notification settings, PWA manifest, and service worker.
-- Admin-only software updates from verified stable GitHub Releases, with optional encrypted token storage, maintenance mode, database/code backups, migrations, and code rollback on failure.
+- Employee records, role-based access, and employee self-service.
+- Attendance, rotas, timesheets, leave, sickness, expenses, and mileage.
+- Private documents, expiry reminders, recruitment, learning, performance, engagement, and safety.
+- Payroll, payslips, reporting, and configurable feature access.
+- A browser installer, scheduled maintenance, and updates from published GitHub Releases.
 
-## Requirements
+Third-party integrations need their own provider configuration and credentials. Review the available modules and permissions in a staging installation before enabling them for staff.
 
-- PHP 8.0 or newer.
-- MySQL 5.7+/MariaDB 10.3+ recommended.
-- PHP extensions: PDO, PDO MySQL, mbstring, fileinfo, openssl, json, curl, Phar, and zlib. GD or Imagick is recommended for logo/image handling.
-- Apache with `.htaccess` support for shared hosting protection and clean URLs.
+## Standalone PHP requirements
 
-## Installation
+- PHP 8.1 or newer with PDO MySQL, mbstring, fileinfo, OpenSSL, cURL, Phar, and zlib.
+- MySQL 5.7+ or MariaDB 10.3+.
+- Apache with working .htaccess rules and HTTPS.
+- Write access to config and storage during installation; storage must remain writable afterward.
 
-1. Upload the project files to your hosting root directory.
-2. Create an empty MySQL/MariaDB database and database user in cPanel.
-3. Make these folders writable during installation:
-   - `storage`
-   - `storage/uploads`
-   - `storage/logs`
-   - `config`
-4. Open `https://your-domain.example/install/` in a browser.
-5. Follow the setup wizard.
-6. After installation, the wizard creates `storage/installed.lock` and redirects to login.
-7. If your host allows it, remove write permissions from `config` after `config/database.php` has been created.
+## Prepare a standalone ZIP
 
-## Cron Jobs
+Use the full release ZIP with its vendor directory. From source, run `composer install --no-dev --prefer-dist --no-plugins --no-scripts` on the build machine first. The installer cannot load a source checkout without dependencies. PHP needs the extensions in composer.lock. Check them with `composer check-platform-reqs --no-dev`.
 
-Set these in cPanel Cron Jobs:
+Read the [1.2 operations guide](docs/OPERATIONS_1_2.md) before upgrading an existing installation. It covers private storage, runtime database grants, migrations, notification delivery, reporting changes and API pagination. See [release and recovery](docs/RELEASING.md) for backup encryption, signing and key provisioning.
 
-```bash
+## Alternative Apache installation
+
+1. Create an empty MySQL/MariaDB database and user in your database manager.
+2. Upload the complete application to the site root, usually public_html. Do not upload only the public directory: the root .htaccess protects private folders and routes requests to public/index.php.
+3. Confirm the PHP version and extensions above, then make config, storage, storage/uploads, and storage/logs writable by PHP.
+4. Check that all file requests respect the Apache access rules, including requests through a cache or proxy.
+5. Open https://your-domain.example/install/ and complete the setup wizard. Keep the generated installer lock and application key private.
+6. Add the scheduled jobs below.
+
+Before storing real employee records, verify HTTPS, role permissions, backups, and that a harmless test file placed under storage/uploads cannot be fetched by its direct public URL while signed out. A blocked request should return 403 or 404, never 200. See [the deployment guide](docs/DEPLOYMENT.md) for the full checklist.
+
+## Run locally
+
+Start XAMPP's MySQL service, then run this from the project root with PHP available on your PATH:
+
+~~~bash
+php -S 127.0.0.1:8000 dev-router.php
+~~~
+
+Open http://127.0.0.1:8000/install/ for a fresh installation, or http://127.0.0.1:8000/login for an installed one.
+
+## Scheduled jobs
+
+Add these daily jobs in the standalone host scheduler, replacing the example account path with your actual path:
+
+~~~bash
 php /home/YOUR_ACCOUNT/public_html/cron/document_expiry.php
 php /home/YOUR_ACCOUNT/public_html/cron/attendance_daily.php
-```
+~~~
 
-Recommended schedule:
+If you enable Right to Work provider checks, configure its key and monthly allowance in the app, then schedule the worker every 5–15 minutes:
 
-- `cron/document_expiry.php`: once daily.
-- `cron/attendance_daily.php`: once daily after midnight.
+~~~bash
+php /home/YOUR_ACCOUNT/public_html/cron/rtw.php
+~~~
 
-## Development Checks
+## Updates and checks
 
-Run PHP syntax checks:
+On standalone installations, administrators can install newer published stable releases from Settings > Software Updates. Release assets are checksum-verified and the updater creates backups, but database migrations are forward-only; keep an independent database and upload backup before updating. See [the release guide](docs/RELEASING.md).
 
-```powershell
+For local checks:
+
+~~~bash
 powershell -ExecutionPolicy Bypass -File tests/run-syntax.ps1
-```
-
-Run the smoke checks:
-
-```bash
 php tests/smoke.php
 php tests/security-smoke.php
-php tests/backend-static.php
-php tests/architecture-static.php
-php tests/a11y-static.php
-php tests/design-system.php
-php tests/software-updater.php
-php tests/release-package.php
-```
+~~~
 
-## Software Updates
+Run workflow tests only against a disposable database; some intentionally create or retain records.
 
-Company administrators can open **Settings > Software Updates** to check the latest published stable GitHub Release. Commits pushed to `main`, draft releases, and prereleases are not offered to production installations.
-
-No GitHub token is required for the public repository. An optional read-only token can be saved if the hosting server reaches GitHub's anonymous API rate limit; it is encrypted in `storage/update-state.json`.
-
-Each release must include `hr-system-vX.Y.Z.tar.gz` and its `.sha256` checksum. The updater verifies the checksum and embedded release metadata, creates database and code backups under `storage/backups`, enables temporary maintenance mode, deploys managed application files, and runs pending SQL migrations. Installation-specific files such as `config/database.php`, `config/app.key.php`, `.env*`, uploads, logs, and runtime storage are preserved.
-
-The application directory and `storage` must be writable by PHP while installing an update. Database migrations are forward-only; code is restored automatically after a deployment failure, but schema changes may require restoring the generated database backup manually.
-
-Release maintainers should follow [docs/RELEASING.md](docs/RELEASING.md). The `Publish Release` GitHub Actions workflow validates the version, runs tests, builds both assets, and creates generated release notes.
-
-Run locally with PHP's built-in server:
-
-```bash
-php -S 127.0.0.1:8000 dev-router.php
-```
-
-## Project Structure
-
-```text
-app/         MVC controllers, core classes, models, services, views
-config/      App config and generated database.php
-database/    schema.sql and seeds.sql
-public/      Front controller assets, manifest, service worker
-routes/      Web route definitions
-install/     Browser installer
-cron/        Cron-compatible maintenance scripts
-storage/     Private uploads, logs, cache, installed.lock
-docs/        Architecture, security, deployment, and spec notes
-tests/       Syntax and smoke checks
-```
-
-## Security Checklist
-
-- Use HTTPS.
-- Keep `storage/`, `config/`, `database/`, `app/`, and `routes/` out of public access.
-- Keep `storage/installed.lock` after installation.
-- Use strong admin passwords.
-- Review roles before granting payroll/document permissions.
-- Configure cron from the hosting control panel, not public web routes.
-- Back up the database and `storage/uploads` regularly.
+Further reading: [deployment](docs/DEPLOYMENT.md), [security](docs/SECURITY.md), and [architecture](docs/ARCHITECTURE.md).

@@ -1,5 +1,7 @@
 # HR System Specification
 
+> **Oracle deployment update** · The Earthlink specification supersedes prior hosting constraints. Use [the Oracle and Coolify guide](DEPLOYMENT.md) for ARM64 deployment, scheduled jobs and image updates. Review [UTC migration](UTC.md) and [remote licensing](LICENSING.md). Shared hosting and ZIP instructions apply only to standalone installations.
+
 Status: Approved initial implementation from user-provided requirements.
 
 ## Context

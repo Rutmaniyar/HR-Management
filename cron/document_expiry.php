@@ -16,5 +16,8 @@ if (!installed()) {
     exit(1);
 }
 
+\App\Services\JobStatus::track('document_expiry');
 $count = NotificationService::createDocumentExpiryReminders();
 echo "Created {$count} document expiry reminders.\n";
+
+\App\Services\JobStatus::complete('document_expiry');

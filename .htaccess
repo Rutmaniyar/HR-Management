@@ -1,17 +1,21 @@
 Options -Indexes
 
+<FilesMatch "(?i)^(Dockerfile|compose\.yaml|composer\.(json|lock)|\.env(\..*)?|.*\.(log|sql|bak))$">
+    Require all denied
+</FilesMatch>
+
 <IfModule mod_headers.c>
     Header always set X-Frame-Options "DENY"
     Header always set X-Content-Type-Options "nosniff"
     Header always set Referrer-Policy "same-origin"
     Header always set Permissions-Policy "camera=(), microphone=(), payment=()"
-    Header always set Content-Security-Policy "default-src 'self'; script-src 'self' https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; font-src 'self' https://cdn.jsdelivr.net data:; img-src 'self' data: blob:; connect-src 'self'; manifest-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
+    Header always set Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: blob:; connect-src 'self'; manifest-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
     Header always set Strict-Transport-Security "max-age=31536000; includeSubDomains"
 </IfModule>
 
 <IfModule mod_rewrite.c>
     RewriteEngine On
-    RewriteRule ^(\.codex|\.git|\.svn|\.hg|cron|docs|tests|graphify-out)/ - [F,L]
+    RewriteRule ^(\.agents|\.codex|\.git|\.github|\.svn|\.hg|cron|docs|tests|graphify-out|scripts|tools|deploy)/ - [F,L]
     RewriteRule \.(env|bak|backup|old|orig|sql|sqlite|log)$ - [F,L]
     RewriteRule ^(AGENTS\.md|README\.md|dev-router\.php)$ - [F,L]
     RewriteRule ^storage/ - [F,L]
@@ -20,6 +24,7 @@ Options -Indexes
     RewriteRule ^app/ - [F,L]
     RewriteRule ^routes/ - [F,L]
     RewriteRule ^vendor/ - [F,L]
+    RewriteRule ^service-worker\.js$ public/service-worker.js [L]
     RewriteCond %{REQUEST_FILENAME} -f [OR]
     RewriteCond %{REQUEST_FILENAME} -d
     RewriteRule ^ - [L]

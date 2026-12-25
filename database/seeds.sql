@@ -37,7 +37,7 @@ SELECT r.id, p.id FROM roles r CROSS JOIN permissions p WHERE r.slug = 'company_
 INSERT IGNORE INTO role_permissions (role_id, permission_id)
 SELECT r.id, p.id FROM roles r CROSS JOIN permissions p
 WHERE r.slug = 'hr_manager'
-AND p.slug IN ('manage_employees','view_employees','view_own_profile','view_attendance','correct_attendance','manage_documents','upload_documents','view_documents','manage_leave','request_leave','approve_leave','manage_expenses','approve_expenses','manage_performance','self_appraisal','view_reports','manage_notifications','view_activity_logs');
+AND p.slug IN ('manage_employees','view_employees','view_own_profile','view_attendance','correct_attendance','manage_documents','upload_documents','view_documents','manage_leave','request_leave','approve_leave','manage_expenses','request_expenses','approve_expenses','manage_performance','self_appraisal','view_reports','manage_notifications','view_activity_logs');
 
 INSERT IGNORE INTO role_permissions (role_id, permission_id)
 SELECT r.id, p.id FROM roles r CROSS JOIN permissions p
@@ -92,7 +92,30 @@ INSERT IGNORE INTO system_settings (setting_key, setting_value, setting_type, is
 ('default_currency', 'GBP', 'string', 1),
 ('date_format', 'Y-m-d', 'string', 1),
 ('theme_accent', 'blue', 'string', 1),
-('theme_density', 'comfortable', 'string', 1);
+('theme_density', 'comfortable', 'string', 1),
+('public_url', '', 'string', 0);
+
+INSERT IGNORE INTO feature_settings (feature_key, enabled) VALUES
+('people', 1),
+('self_service', 1),
+('attendance', 1),
+('leave', 1),
+('documents', 1),
+('expenses', 1),
+('performance', 1),
+('payroll', 1),
+('reports', 1),
+('workflows', 1),
+('surveys', 1),
+('scheduling', 1),
+('safety', 1),
+('learning', 1),
+('recruitment', 1),
+('integrations', 1),
+('api', 1),
+('activity_logs', 1),
+('xero', 0),
+('ai_receipts', 0);
 
 INSERT IGNORE INTO leave_types (name, code, paid, annual_days) VALUES
 ('Annual Leave', 'AL', 1, 20),

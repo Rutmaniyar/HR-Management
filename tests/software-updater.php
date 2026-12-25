@@ -6,10 +6,38 @@ $root = dirname(__DIR__);
 define('BASE_PATH', $root);
 
 require $root . '/app/Core/Config.php';
+require $root . '/app/Services/DatabaseBackupService.php';
 require $root . '/app/Services/SoftwareUpdater.php';
 
 use App\Core\Config;
+use App\Services\DatabaseBackupService;
 use App\Services\SoftwareUpdater;
+
+final class ShortBackupWriteStream
+{
+    public $context;
+    public static string $contents = '';
+    private int $position = 0;
+
+    public function stream_open(string $path, string $mode, int $options, ?string &$openedPath): bool
+    {
+        self::$contents = '';
+        return true;
+    }
+
+    public function stream_write(string $content): int
+    {
+        $written = min(2, strlen($content));
+        self::$contents .= substr($content, 0, $written);
+        $this->position += $written;
+        return $written;
+    }
+
+    public function stream_tell(): int
+    {
+        return $this->position;
+    }
+}
 
 Config::load(require $root . '/config/app.php');
 
@@ -38,6 +66,29 @@ $removeTree = static function (string $path) use (&$removeTree, $temporaryRoot):
 };
 
 try {
+    stream_wrapper_register('short-backup-write', ShortBackupWriteStream::class);
+    try {
+        $shortWrite = fopen('short-backup-write://test', 'wb');
+        (new ReflectionMethod(DatabaseBackupService::class, 'write'))->invoke(null, $shortWrite, 'complete backup');
+        fclose($shortWrite);
+        if (ShortBackupWriteStream::$contents !== 'complete backup') {
+            throw new RuntimeException('A partial backup write was not completed.');
+        }
+    } finally {
+        stream_wrapper_unregister('short-backup-write');
+    }
+
+    $originalUpdates = Config::get('updates', []);
+    Config::load(['updates' => array_replace($originalUpdates, ['repository' => 'invalid'])]);
+    try {
+        $cachedStatus = (new SoftwareUpdater($temporaryRoot))->status();
+        if ($cachedStatus['error'] !== null || $cachedStatus['latest_version'] !== '') {
+            throw new RuntimeException('Reading cached update status must not contact the release server.');
+        }
+    } finally {
+        Config::load(['updates' => $originalUpdates]);
+    }
+
     $updater = new SoftwareUpdater($temporaryRoot);
     $githubHeaders = new ReflectionMethod($updater, 'githubHeaders');
     $anonymousHeaders = $githubHeaders->invoke($updater, '');
@@ -94,6 +145,10 @@ try {
         'app/bootstrap.php',
         'app/Services/MigrationRunner.php',
         'app/Services/SoftwareUpdater.php',
+        'vendor/autoload.php',
+        'vendor/defuse/php-encryption/src/File.php',
+        'vendor/phpmailer/phpmailer/src/PHPMailer.php',
+        'vendor/spomky-labs/otphp/src/TOTP.php',
         'config/app.php',
         'database/schema.sql',
         'routes/web.php',
@@ -107,6 +162,7 @@ try {
             'tag' => 'v1.1.0',
             'repository' => 'Rutmaniyar/HR-Management',
             'commit' => str_repeat('b', 40),
+            'minimum_php' => '8.1.0',
         ], JSON_PRETTY_PRINT),
         'app/bootstrap.php' => "<?php\n// storage/update.lock\n// Retry-After\n",
         'app/Services/SoftwareUpdater.php' => "<?php\nfinal class SoftwareUpdater {}\n// assertSafeRelativePath\n",
@@ -128,6 +184,23 @@ try {
         'tag' => 'v1.1.0',
         'sha' => str_repeat('b', 40),
     ]);
+    $metadataPath = $staging . '/release.json';
+    $metadata = json_decode((string) file_get_contents($metadataPath), true);
+    $metadata['minimum_php'] = '99.0.0';
+    file_put_contents($metadataPath, json_encode($metadata, JSON_PRETTY_PRINT));
+    $rejected = false;
+    try {
+        $validate->invoke($updater, $staging, $manifest, [
+            'version' => '1.1.0',
+            'tag' => 'v1.1.0',
+            'sha' => str_repeat('b', 40),
+        ]);
+    } catch (RuntimeException $exception) {
+        $rejected = str_contains($exception->getMessage(), 'newer PHP version');
+    }
+    if (!$rejected) {
+        throw new RuntimeException('An update requiring a newer PHP version was accepted.');
+    }
 
     if (in_array('config/database.php', $manifest, true) || in_array('storage/uploads/private.txt', $manifest, true)) {
         throw new RuntimeException('The updater extracted protected installation data.');

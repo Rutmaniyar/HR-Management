@@ -56,6 +56,10 @@ final class ViewComposer
         $showCompanyInApp = !empty($companySettings['show_company_name_app']);
         $loginBrandName = $showCompanyOnLogin && $companyName !== '' ? $companyName : $softwareName;
         $appBrandName = $showCompanyInApp && $companyName !== '' ? $companyName : $softwareName;
+        $logoPath = (string) ($companySettings['logo_path'] ?? '');
+        $faviconPath = (string) ($companySettings['favicon_path'] ?? '');
+        $logoVersion = $logoPath !== '' && is_file(base_path($logoPath)) ? filemtime(base_path($logoPath)) : false;
+        $faviconVersion = $faviconPath !== '' && is_file(base_path($faviconPath)) ? filemtime(base_path($faviconPath)) : false;
 
         return [
             'layoutUser' => Auth::user(),
@@ -65,8 +69,8 @@ final class ViewComposer
             'appBrandName' => $appBrandName,
             'brandInitials' => self::initials($appBrandName),
             'loginBrandInitials' => self::initials($loginBrandName),
-            'companyLogoUrl' => !empty($companySettings['logo_path']) ? url('branding/logo') : null,
-            'companyFaviconUrl' => !empty($companySettings['favicon_path']) ? url('branding/favicon') : null,
+            'companyLogoUrl' => $logoVersion !== false ? url('branding/logo') . '?v=' . $logoVersion : null,
+            'companyFaviconUrl' => $faviconVersion !== false ? url('branding/favicon') . '?v=' . $faviconVersion : null,
             'showCompanyOnLogin' => $showCompanyOnLogin,
             'showCompanyInApp' => $showCompanyInApp,
             'themeSettings' => $themeSettings,

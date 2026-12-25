@@ -10,7 +10,7 @@ final class View
             $data = array_replace(ViewComposer::layoutData(), $data);
         }
 
-        extract($data, EXTR_SKIP);
+        extract(TimeStorage::forView($data), EXTR_SKIP);
 
         ob_start();
         require BASE_PATH . '/app/Views/' . $view . '.php';

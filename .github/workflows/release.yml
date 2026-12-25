@@ -12,14 +12,81 @@ on:
         type: string
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: release-${{ github.ref }}-${{ inputs.version }}
   cancel-in-progress: false
 
 jobs:
+  compatibility:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        php: ['8.4', '8.5']
+    services:
+      mariadb:
+        image: mariadb:10.11
+        env:
+          MARIADB_ROOT_PASSWORD: openhr-isolated-ci
+        ports:
+          - 33920:3306
+        options: >-
+          --health-cmd="healthcheck.sh --connect --innodb_initialized"
+          --health-interval=5s --health-retries=15 --health-timeout=5s
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: ${{ matrix.php }}
+          extensions: pdo_mysql, mbstring, zip, curl
+          coverage: none
+      - run: composer install --no-dev --no-plugins --no-scripts --prefer-dist --no-interaction
+      - run: composer check-platform-reqs --no-dev
+      - run: composer audit --no-dev
+      - name: Verify private files stay out of Git
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -z "$(git ls-files --cached --ignored --exclude-standard)"
+          for file in config/database.php config/app.key.php storage/backups/example.sql storage/uploads/sample.pdf storage/license.json .env.production; do
+            git check-ignore --no-index -q "$file"
+          done
+      - run: php tests/software-updater.php
+      - run: php tests/release-package.php
+      - name: Check identity and review ownership
+        env:
+          IDENTITY_TEST_PASSWORD: openhr-isolated-ci
+          IDENTITY_TEST_PORT: 33920
+          OPENHR_REVIEW_TEST_PASSWORD: openhr-isolated-ci
+          OPENHR_REVIEW_TEST_PORT: 33920
+        run: |
+          php tests/account-security.php
+          php tests/review-queue.php
+          php tests/feature-control.php
+          php tests/shift-review.php
+          php tests/utc.php
+          php tests/license-publisher.php
+          node tests/license-https.cjs
+      - name: Restore synthetic backup in fresh databases
+        env:
+          OPENHR_TEST_MYSQL_PASSWORD: openhr-isolated-ci
+          OPENHR_TEST_MYSQL_PORT: 33920
+        run: |
+          set -euo pipefail
+          php tests/utc-upgrade.php --disposable
+          php tests/backup-restore.php --disposable
+          previous="$(mktemp -d)"
+          git archive 70528a5c871039bea0892cc5f9af052f959b4994 database | tar -x -C "$previous"
+          php tests/upgrade-rollback.php --disposable "$previous/database"
+
   release:
+    needs: compatibility
+    permissions:
+      contents: write
     runs-on: ubuntu-latest
     timeout-minutes: 15
 
@@ -28,14 +95,17 @@ jobs:
         uses: actions/checkout@v4
         with:
           fetch-depth: 0
+          persist-credentials: false
 
       - name: Resolve and validate version
         id: version
+        env:
+          REQUESTED_VERSION: ${{ inputs.version }}
         shell: bash
         run: |
           set -euo pipefail
           if [[ "${GITHUB_EVENT_NAME}" == "workflow_dispatch" ]]; then
-            VERSION="${{ inputs.version }}"
+            VERSION="${REQUESTED_VERSION}"
             TAG="v${VERSION}"
             COMMIT="${GITHUB_SHA}"
           else
@@ -59,6 +129,14 @@ jobs:
           echo "tag=${TAG}" >> "${GITHUB_OUTPUT}"
           echo "commit=${COMMIT}" >> "${GITHUB_OUTPUT}"
 
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.4'
+          extensions: pdo_mysql, mbstring, zip, curl
+          coverage: none
+      - name: Install locked production dependencies
+        run: composer install --no-dev --no-plugins --no-scripts --prefer-dist --no-interaction
+
       - name: Validate PHP syntax
         shell: bash
         run: |
@@ -72,6 +150,9 @@ jobs:
           set -euo pipefail
           php tests/smoke.php
           php tests/security-smoke.php
+          php tests/private-storage.php
+          php tests/public-url.php
+          php tests/export-service.php
           php tests/backend-static.php
           php tests/architecture-static.php
           php tests/a11y-static.php
@@ -80,6 +161,8 @@ jobs:
           php tests/release-package.php
 
       - name: Build release package
+        env:
+          OPENHR_SIGNING_KEY_PEM: ${{ secrets.OPENHR_SIGNING_KEY_PEM }}
         shell: bash
         run: php scripts/build-release.php "${{ steps.version.outputs.version }}" dist "${{ steps.version.outputs.commit }}"
 
@@ -100,6 +183,8 @@ jobs:
             "${TAG}"
             "dist/hr-system-v${VERSION}.tar.gz"
             "dist/hr-system-v${VERSION}.tar.gz.sha256"
+            "dist/hr-system-v${VERSION}.tar.gz.sha256.sig"
+            "dist/hr-system-v${VERSION}.zip"
             --title "HR System ${TAG}"
             --generate-notes
           )

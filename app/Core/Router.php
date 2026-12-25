@@ -2,6 +2,8 @@
 
 namespace App\Core;
 
+use App\Support\FeatureRegistry;
+
 final class Router
 {
     private array $routes = [];
@@ -41,6 +43,12 @@ final class Router
                 redirect('login');
             }
 
+            if (!empty($route['options']['feature']) && !FeatureRegistry::enabled($route['options']['feature'])) {
+                http_response_code(404);
+                View::render('errors/404', ['message' => 'This feature is not enabled for your organisation.']);
+                return;
+            }
+
             if (!empty($route['options']['permission']) && !Auth::can($route['options']['permission'])) {
                 http_response_code(403);
                 View::render('errors/403', ['permission' => $route['options']['permission']]);
@@ -49,6 +57,15 @@ final class Router
 
             if (Request::method() === 'POST' && ($route['options']['csrf'] ?? true)) {
                 Csrf::requireValid();
+            }
+
+            if (Request::method() === 'POST' && !in_array($route['path'], [
+                '/login', '/login/verify', '/logout', '/profile/security', '/password/forgot', '/password/reset',
+            ], true) && !\App\Services\LicenseService::writable()) {
+                http_response_code(423);
+                header('Content-Type: text/plain; charset=UTF-8');
+                echo 'Changes are paused. Your information is still available. Contact your administrator about the license.';
+                return;
             }
 
             [$class, $method] = $route['handler'];

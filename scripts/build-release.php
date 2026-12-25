@@ -2,10 +2,27 @@
 
 declare(strict_types=1);
 
-function build_release_package(string $root, string $version, string $outputDirectory, string $commit): array
+if (PHP_SAPI !== 'cli') {
+    http_response_code(404);
+    exit;
+}
+
+function build_release_package(string $root, string $version, string $outputDirectory, string $commit, bool $preview = false): array
 {
     $root = rtrim(str_replace('\\', '/', $root), '/');
     $outputDirectory = rtrim(str_replace('\\', '/', $outputDirectory), '/');
+    if (!class_exists(ZipArchive::class)) {
+        throw new RuntimeException('Enable the PHP zip extension on the build machine.');
+    }
+    if (!is_file($root . '/vendor/autoload.php')) {
+        throw new RuntimeException('Run composer install --no-dev before packaging.');
+    }
+    if (!$preview) {
+        $privateKey = openssl_pkey_get_private((string) getenv('OPENHR_SIGNING_KEY_PEM'));
+        if (!$privateKey) {
+            throw new RuntimeException('Configure OPENHR_SIGNING_KEY_PEM to sign releases or use --unsigned-preview for local tests only.');
+        }
+    }
 
     if (!preg_match('/^[0-9]+\.[0-9]+\.[0-9]+$/', $version)) {
         throw new RuntimeException('Release version must use stable semantic versioning, for example 1.2.3.');
@@ -36,13 +53,20 @@ function build_release_package(string $root, string $version, string $outputDire
     $tarFile = $outputDirectory . '/' . $packageName . '.tar';
     $archiveFile = $tarFile . '.gz';
     $checksumFile = $archiveFile . '.sha256';
-    foreach ([$tarFile, $archiveFile, $checksumFile] as $file) {
+    $signatureFile = $checksumFile . '.sig';
+    $zipFile = $outputDirectory . '/' . $packageName . '.zip';
+    foreach ([$tarFile, $archiveFile, $checksumFile, $signatureFile, $zipFile] as $file) {
         if (is_file($file) && !unlink($file)) {
             throw new RuntimeException('Could not replace existing release file: ' . basename($file));
         }
     }
 
     $phar = new PharData($tarFile);
+    $phar->startBuffering();
+    $zip = new ZipArchive();
+    if ($zip->open($zipFile, ZipArchive::CREATE | ZipArchive::EXCL) !== true) {
+        throw new RuntimeException('Could not create the manual installation ZIP.');
+    }
     $rootFiles = ['.htaccess', 'index.php', 'README.md', 'CHANGELOG.md'];
     $directories = ['app', 'config', 'cron', 'database', 'install', 'public', 'routes', 'scripts'];
     if (is_dir($root . '/vendor')) {
@@ -53,9 +77,15 @@ function build_release_package(string $root, string $version, string $outputDire
         'config/app.key.php' => true,
     ];
 
-    $addFile = static function (string $relative) use ($root, $packageName, $phar, $excluded): void {
+    $addFile = static function (string $relative) use ($root, $packageName, $phar, $zip, $excluded): void {
         $relative = str_replace('\\', '/', ltrim($relative, '/'));
-        if (isset($excluded[$relative])) {
+        if (str_starts_with($relative, 'config/') && !in_array($relative, [
+            'config/app.php', 'config/.htaccess', 'config/app.key.example.php', 'config/database.example.php',
+        ], true)) return;
+        if (str_ends_with(strtolower($relative), '.sql') && !preg_match(
+            '~^database/(?:(?:demo|schema|seeds)|migrations/20[0-9]{2}_[0-9]{2}_[0-9]{2}_[0-9]{6}_[a-z0-9_]+)\.sql$~D', $relative
+        )) return;
+        if (isset($excluded[$relative]) || preg_match('~(?:^|/)(?:\.env(?:\..*)?|.*\.(?:pem|key|p12|pfx|log|bak|age|sql.gz|dump|tar|tar.gz|keystore|jks|backup|zip))$~i', $relative)) {
             return;
         }
         $absolute = $root . '/' . $relative;
@@ -63,6 +93,9 @@ function build_release_package(string $root, string $version, string $outputDire
             return;
         }
         $phar->addFile($absolute, $packageName . '/' . $relative);
+        if (!$zip->addFile($absolute, $relative)) {
+            throw new RuntimeException('Could not add file to ZIP: ' . $relative);
+        }
     };
 
     foreach ($rootFiles as $file) {
@@ -89,6 +122,7 @@ function build_release_package(string $root, string $version, string $outputDire
 
     foreach (['storage', 'storage/backups', 'storage/cache', 'storage/logs', 'storage/uploads'] as $directory) {
         $phar->addEmptyDir($packageName . '/' . $directory);
+        $zip->addEmptyDir($directory);
     }
     foreach (['storage/.htaccess', 'storage/backups/.htaccess', 'storage/logs/.htaccess', 'storage/uploads/.htaccess'] as $file) {
         $addFile($file);
@@ -100,14 +134,16 @@ function build_release_package(string $root, string $version, string $outputDire
         'version' => $version,
         'tag' => 'v' . $version,
         'repository' => $repository,
-        'minimum_php' => '8.0.0',
+        'minimum_php' => '8.1.0',
         'commit' => $commit,
     ];
-    $phar->addFromString(
-        $packageName . '/release.json',
-        json_encode($metadata, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES) . PHP_EOL
-    );
+    $metadataJson = json_encode($metadata, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR) . PHP_EOL;
+    $phar->addFromString($packageName . '/release.json', $metadataJson);
+    if (!$zip->addFromString('release.json', $metadataJson) || !$zip->close()) {
+        throw new RuntimeException('Could not finish the installation ZIP.');
+    }
 
+    $phar->stopBuffering();
     $phar->compress(Phar::GZ);
     unset($phar);
     if (!unlink($tarFile)) {
@@ -115,12 +151,20 @@ function build_release_package(string $root, string $version, string $outputDire
     }
 
     $hash = hash_file('sha256', $archiveFile);
-    if (!is_string($hash) || file_put_contents($checksumFile, $hash . '  ' . basename($archiveFile) . PHP_EOL, LOCK_EX) === false) {
+    $zipHash = hash_file('sha256', $zipFile);
+    $manifest = $hash . '  ' . basename($archiveFile) . "\n" . $zipHash . '  ' . basename($zipFile) . "\n";
+    if (!$hash || !$zipHash || file_put_contents($checksumFile, $manifest, LOCK_EX) !== strlen($manifest)) {
         throw new RuntimeException('Could not create the release checksum.');
+    }
+    if (!$preview && (!openssl_sign($manifest, $signature, $privateKey, OPENSSL_ALGO_SHA256)
+        || file_put_contents($signatureFile, $signature, LOCK_EX) !== strlen($signature))) {
+        throw new RuntimeException('Could not sign the release manifest.');
     }
 
     return [
         'archive' => $archiveFile,
+        'zip' => $zipFile,
+        'signature' => $preview ? null : $signatureFile,
         'checksum' => $checksumFile,
         'package' => $packageName,
     ];
@@ -133,7 +177,7 @@ if (realpath((string) ($_SERVER['SCRIPT_FILENAME'] ?? '')) === __FILE__) {
     $commit = (string) ($argv[3] ?? '');
 
     try {
-        $result = build_release_package($root, $version, $output, $commit);
+        $result = build_release_package($root, $version, $output, $commit, ($argv[4] ?? '') === '--unsigned-preview');
         echo json_encode($result, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES) . PHP_EOL;
     } catch (Throwable $exception) {
         fwrite(STDERR, $exception->getMessage() . PHP_EOL);

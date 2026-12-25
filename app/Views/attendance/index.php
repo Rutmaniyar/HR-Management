@@ -1,25 +1,47 @@
 <?php ob_start(); ?>
     <div class="d-flex gap-2">
         <?php if (can('clock_attendance')): ?>
-            <?php if ($openAttendance): ?><form method="post" action="<?= url('attendance/clock-out') ?>"><?= csrf_field() ?><button class="btn btn-danger"><i class="bi bi-stop-circle" aria-hidden="true"></i> Clock out</button></form><?php else: ?><form method="post" action="<?= url('attendance/clock-in') ?>" data-geo-form><?= csrf_field() ?><input type="hidden" name="latitude"><input type="hidden" name="longitude"><input type="hidden" name="location_accuracy"><button class="btn btn-success"><i class="bi bi-play-circle" aria-hidden="true"></i> Clock in</button></form><?php endif; ?>
+            <?php if ($openAttendance): ?><form method="post" action="<?= url('attendance/clock-out') ?>"><?= csrf_field() ?><button class="btn btn-danger"><i class="bi bi-stop-circle" aria-hidden="true"></i> Clock out</button></form><?php else: ?><form method="post" action="<?= url('attendance/clock-in') ?>" <?= ($geolocationMode ?? 'optional') !== 'disabled' ? 'data-geo-form="' . e($geolocationMode ?? 'optional') . '"' : '' ?>><?= csrf_field() ?><input type="hidden" name="latitude"><input type="hidden" name="longitude"><input type="hidden" name="location_accuracy"><button class="btn btn-success"><i class="bi bi-play-circle" aria-hidden="true"></i> Clock in</button></form><?php endif; ?>
         <?php endif; ?>
-        <a class="btn btn-outline-secondary" href="<?= url('attendance/export') ?>"><i class="bi bi-download" aria-hidden="true"></i> CSV</a>
+        <a class="btn btn-outline-secondary" href="<?= e(url('attendance/export?' . http_build_query($filters))) ?>"><i class="bi bi-download" aria-hidden="true"></i> Export filtered CSV</a>
     </div>
 <?php $attendanceActions = ob_get_clean(); ?>
-<?php partial('page_header', ['title' => 'Attendance', 'subtitle' => 'Daily records, missing checkouts, late arrivals, and corrections', 'actions' => $attendanceActions]); ?>
+<?php partial('page_header', ['title' => 'Attendance', 'subtitle' => 'Review clock-ins, hours worked, exceptions, and corrections', 'actions' => $attendanceActions]); ?>
+
+<?php if (can('clock_attendance')): ?>
+    <p class="shift-state"><?= $openAttendance ? 'Clocked in at ' . e(date('H:i', strtotime($openAttendance['clock_in_at']))) : ($geolocationMode === 'required' ? 'Location is required to clock in.' : ($geolocationMode === 'optional' ? 'Sharing your location is optional.' : 'You are clocked out.')) ?></p>
+<?php endif; ?>
+<?php if (can('correct_attendance')): ?>
+<section class="panel mb-4">
+    <details>
+        <summary class="h5 mb-0">Add attendance manually</summary>
+        <p class="text-secondary mt-3">Use this for approved back-office entries. Overlapping records are rejected and the reason is kept in the audit log.</p>
+        <form method="post" action="<?= url('attendance/manual') ?>" class="row g-3 align-items-end">
+            <?= csrf_field() ?>
+            <div class="col-md-3"><label class="form-label" for="manual-employee">Employee</label><select class="form-select" id="manual-employee" name="employee_id" required><?php foreach ($employees as $employee): ?><option value="<?= e($employee['id']) ?>"><?= e($employee['legal_name']) ?></option><?php endforeach; ?></select></div>
+            <div class="col-md-3"><label class="form-label" for="manual-clock-in">Clock in</label><input class="form-control" id="manual-clock-in" type="datetime-local" name="clock_in_at" required></div>
+            <div class="col-md-3"><label class="form-label" for="manual-clock-out">Clock out</label><input class="form-control" id="manual-clock-out" type="datetime-local" name="clock_out_at" required></div>
+            <div class="col-md-3"><label class="form-label" for="manual-reason">Reason</label><input class="form-control" id="manual-reason" name="reason" maxlength="2000" placeholder="Approved timesheet correction" required></div>
+            <div class="col-12"><button class="btn btn-primary"><i class="bi bi-plus-circle" aria-hidden="true"></i> Add attendance entry</button></div>
+        </form>
+    </details>
+</section>
+<?php endif; ?>
 
 <section class="panel mb-4">
     <form class="row g-3">
         <?php if ($all): ?><div class="col-md-4"><label class="form-label">Employee</label><select class="form-select" name="employee_id"><option value="">All employees</option><?php foreach ($employees as $employee): ?><option value="<?= e($employee['id']) ?>" <?= (int)$employeeId === (int)$employee['id'] ? 'selected' : '' ?>><?= e($employee['legal_name']) ?></option><?php endforeach; ?></select></div><?php endif; ?>
-        <div class="col-md-3"><label class="form-label">From</label><input class="form-control" type="date" name="from" value="<?= e($from) ?>"></div>
-        <div class="col-md-3"><label class="form-label">To</label><input class="form-control" type="date" name="to" value="<?= e($to) ?>"></div>
-        <div class="col-md-2 d-flex align-items-end"><button class="btn btn-primary w-100" aria-label="Apply attendance filters"><i class="bi bi-funnel" aria-hidden="true"></i></button></div>
+        <div class="col-md-3"><label class="form-label">Start date</label><input class="form-control" type="date" name="from" value="<?= e($from) ?>"></div>
+        <div class="col-md-3"><label class="form-label">End date</label><input class="form-control" type="date" name="to" value="<?= e($to) ?>"></div>
+        <div class="col-md-2 d-flex align-items-end"><button class="btn btn-primary w-100"><i class="bi bi-funnel" aria-hidden="true"></i> Apply filters</button></div>
+        <div class="col-12"><label class="form-check-label"><input type="checkbox" class="form-check-input" name="missing" value="1" <?= $missing ? 'checked' : '' ?>> Missing checkouts only</label></div>
     </form>
 </section>
 
 <section class="panel">
+    <p class="text-secondary"><?= (int) $total ?> records · Page <?= (int) $page ?> of <?= (int) $pages ?></p>
     <?php if (!$records): ?>
-        <?php partial('empty_state', ['icon' => 'bi-clock-history', 'title' => 'No attendance records', 'message' => 'Clock in from the dashboard or seed demo data during installation to preview attendance reports.']); ?>
+        <?php partial('empty_state', ['icon' => 'bi-clock-history', 'title' => 'No attendance records', 'message' => $all ? 'Records will appear here after employees clock in.' : 'Your records will appear here after you clock in.']); ?>
     <?php else: ?>
     <?php $correctionModals = ''; ?>
     <div class="table-responsive">
@@ -49,13 +71,14 @@
                 <div class="modal fade" id="correct<?= e($record['id']) ?>" tabindex="-1" aria-labelledby="correctTitle<?= e($record['id']) ?>" aria-hidden="true">
                     <div class="modal-dialog"><form method="post" action="<?= url('attendance/correct') ?>" class="modal-content">
                         <?= csrf_field() ?><input type="hidden" name="attendance_record_id" value="<?= e($record['id']) ?>">
-                        <div class="modal-header"><h2 class="modal-title h5" id="correctTitle<?= e($record['id']) ?>">Correct Attendance</h2><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close correction dialog"></button></div>
+                        <div class="modal-header"><h2 class="modal-title h5" id="correctTitle<?= e($record['id']) ?>">Correct <?= e($record['legal_name']) ?>’s attendance</h2><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close correction dialog"></button></div>
                         <div class="modal-body vstack gap-3">
-                            <div><label class="form-label">Clock in</label><input class="form-control" type="datetime-local" name="clock_in_at" value="<?= e($record['clock_in_at'] ? date('Y-m-d\TH:i', strtotime($record['clock_in_at'])) : '') ?>"></div>
-                            <div><label class="form-label">Clock out</label><input class="form-control" type="datetime-local" name="clock_out_at" value="<?= e($record['clock_out_at'] ? date('Y-m-d\TH:i', strtotime($record['clock_out_at'])) : '') ?>"></div>
-                            <div><label class="form-label">Reason</label><textarea class="form-control" name="reason" required></textarea></div>
+                            <p class="text-secondary mb-0">Update the record for <?= e($record['attendance_date']) ?>. The reason is saved in the activity log.</p>
+                            <div><label class="form-label">Corrected clock-in</label><input class="form-control" type="datetime-local" name="clock_in_at" value="<?= e($record['clock_in_at'] ? date('Y-m-d\TH:i', strtotime($record['clock_in_at'])) : '') ?>"></div>
+                            <div><label class="form-label">Corrected clock-out</label><input class="form-control" type="datetime-local" name="clock_out_at" value="<?= e($record['clock_out_at'] ? date('Y-m-d\TH:i', strtotime($record['clock_out_at'])) : '') ?>"></div>
+                            <div><label class="form-label">Reason for correction</label><textarea class="form-control" name="reason" maxlength="2000" required></textarea></div>
                         </div>
-                        <div class="modal-footer"><button class="btn btn-primary">Save Correction</button></div>
+                        <div class="modal-footer"><button class="btn btn-primary">Save attendance correction</button></div>
                     </form></div>
                 </div>
                 <?php $correctionModals .= ob_get_clean(); ?>
@@ -65,5 +88,11 @@
         </table>
     </div>
     <?= $correctionModals ?>
+    <?php if ($pages > 1): ?>
+        <nav aria-label="Attendance pages" class="d-flex gap-2 mt-3">
+            <?php if ($page > 1): ?><a class="btn btn-outline-primary" href="<?= e(url('attendance?' . http_build_query($filters + ['page' => $page - 1]))) ?>">Previous</a><?php endif; ?>
+            <?php if ($page < $pages): ?><a class="btn btn-outline-primary" href="<?= e(url('attendance?' . http_build_query($filters + ['page' => $page + 1]))) ?>">Next</a><?php endif; ?>
+        </nav>
+    <?php endif; ?>
     <?php endif; ?>
 </section>

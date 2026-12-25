@@ -1,28 +1,101 @@
 (function () {
-  if ('serviceWorker' in navigator) {
+  var appScript = document.currentScript;
+  var serviceWorkerUrl = appScript && appScript.dataset.serviceWorker;
+  function markBusy(form, submitter) {
+    form.dataset.submitting = '1';
+    form.setAttribute('aria-busy', 'true');
+    if (submitter) {
+      submitter.setAttribute('aria-disabled', 'true');
+      submitter.innerHTML = '<span class="spinner-border spinner-border-sm" aria-hidden="true"></span> <span>Working\u2026</span>';
+      if (form.hasAttribute('data-geo-form')) {
+        submitter.textContent = 'Saving clock-in…';
+      }
+    }
+  }
+
+  if ('serviceWorker' in navigator && serviceWorkerUrl) {
     window.addEventListener('load', function () {
-      navigator.serviceWorker.register('/public/service-worker.js').catch(function () {});
+      navigator.serviceWorker.register(serviceWorkerUrl).catch(function () {});
     });
   }
 
-  document.querySelectorAll('[data-geo-form]').forEach(function (form) {
+  document.querySelectorAll('form[method="post"]').forEach(function (form) {
     form.addEventListener('submit', function (event) {
-      if (!navigator.geolocation || form.dataset.geoDone === '1') {
+      var submitter = event.submitter;
+      var confirmation = submitter && submitter.getAttribute('data-confirm');
+      if (confirmation && !window.confirm(confirmation)) {
+        event.preventDefault();
         return;
       }
+      if (form.dataset.submitting === '1') {
+        event.preventDefault();
+        return;
+      }
+      if (!form.checkValidity()) return;
+      if (form.hasAttribute('data-geo-form') && form.dataset.geoDone !== '1') return;
+
+      markBusy(form, submitter);
+    });
+  });
+
+  document.querySelectorAll('[data-geo-form]').forEach(function (form) {
+    var status = document.createElement('div');
+    status.setAttribute('role', 'status');
+    status.className = 'small geo-status';
+    form.append(status);
+    form.addEventListener('submit', function (event) {
+      if (event.defaultPrevented) return;
+      if (form.dataset.geoDone === '1') {
+        return;
+      }
+      var required = form.dataset.geoForm === 'required';
+      if (!navigator.geolocation) {
+        if (required) {
+          event.preventDefault();
+          status.textContent = 'No clock-in saved. This device cannot provide location. Ask HR to record your time.';
+        } else {
+          markBusy(form, event.submitter);
+        }
+        return;
+      }
+      if (form.dataset.geoPending === '1') {
+        event.preventDefault();
+        return;
+      }
+      var submitter = event.submitter;
       event.preventDefault();
+      form.dataset.geoPending = '1';
+      status.textContent = 'Checking location…';
       navigator.geolocation.getCurrentPosition(function (position) {
         form.querySelector('[name="latitude"]').value = position.coords.latitude;
         form.querySelector('[name="longitude"]').value = position.coords.longitude;
         form.querySelector('[name="location_accuracy"]').value = position.coords.accuracy;
+        status.textContent = '';
         form.dataset.geoDone = '1';
-        form.submit();
-      }, function () {
+        markBusy(form, submitter);
+        HTMLFormElement.prototype.submit.call(form);
+      }, function (error) {
+        status.textContent = '';
+        if (required) {
+          delete form.dataset.geoPending;
+          status.textContent = error.code === 1
+            ? 'No clock-in saved. Allow location in site settings and try again, or contact HR.'
+            : 'No clock-in saved. Location unavailable. Try again or ask HR to record your time.';
+          return;
+        }
         form.dataset.geoDone = '1';
-        form.submit();
+        markBusy(form, submitter);
+        HTMLFormElement.prototype.submit.call(form);
       }, { enableHighAccuracy: true, timeout: 5000, maximumAge: 60000 });
     });
   });
+
+  var focusTarget = document.querySelector('[data-focus-on-load]');
+  if (focusTarget) {
+    window.addEventListener('load', function () {
+      focusTarget.focus();
+    });
+  }
 
   if (window.bootstrap) {
     document.querySelectorAll('[data-bs-toggle="tooltip"]').forEach(function (el) {
@@ -44,14 +117,7 @@
 
   document.querySelectorAll('input, select, textarea').forEach(function (control) {
     if (control.type === 'hidden' || control.hasAttribute('aria-label') || control.hasAttribute('aria-labelledby')) return;
-    var label = null;
-    if (control.id) {
-      document.querySelectorAll('label[for]').forEach(function (candidate) {
-        if (!label && candidate.htmlFor === control.id) {
-          label = candidate;
-        }
-      });
-    }
+    var label = control.labels && control.labels[0];
     if (!label) {
       var wrappingLabel = control.closest('label');
       if (wrappingLabel) label = wrappingLabel;
@@ -89,6 +155,57 @@
     if (autocomplete) {
       input.setAttribute('autocomplete', autocomplete);
     }
+  });
+
+  document.querySelectorAll('[data-share-code-prefix]').forEach(function (input) {
+    var prefix = input.dataset.shareCodePrefix;
+    var feedback = document.getElementById(input.dataset.shareCodeError || '');
+    var validate = function () {
+      var clean = input.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 11);
+      if (input.value !== clean) input.value = clean;
+      var message = '';
+      if (clean && clean.charAt(0) !== prefix) message = 'This share code must start with ' + prefix + '.';
+      else if (clean && clean.length < 8) message = 'Enter 8-11 letters and numbers.';
+      input.setCustomValidity(input.disabled ? '' : message);
+      input.classList.toggle('is-invalid', !input.disabled && !!message);
+      if (feedback) feedback.textContent = input.disabled ? '' : message;
+      if (message && !input.disabled) input.setAttribute('aria-invalid', 'true');
+      else input.removeAttribute('aria-invalid');
+    };
+    input.addEventListener('input', validate);
+  });
+
+  document.querySelectorAll('[data-share-code-route]').forEach(function (select) {
+    var form = select.closest('form');
+    if (!form) return;
+    var fields = form.querySelectorAll('[data-online-evidence]');
+    var sync = function () {
+      var online = select.value === 'online';
+      fields.forEach(function (field) {
+        field.disabled = !online;
+        field.required = online;
+        if (!online) {
+          field.value = '';
+          field.setCustomValidity('');
+          field.classList.remove('is-invalid');
+        }
+      });
+    };
+    select.addEventListener('change', sync);
+    sync();
+  });
+
+  document.querySelectorAll('[data-immigration-reason]').forEach(function (select) {
+    var other = select.closest('form').querySelector('[data-immigration-other]');
+    if (!other) return;
+    var sync = function () {
+      var required = select.value === 'OTHER';
+      other.disabled = !required;
+      other.required = required;
+      if (!required) other.value = '';
+    };
+    select.addEventListener('change', sync);
+    sync();
   });
 
   document.querySelectorAll('[data-marital-status]').forEach(function (select) {
